@@ -128,7 +128,7 @@
             <TextBlock Style="{StaticResource Label}" Text="Short clip, with its own shortcut"/>
             <ComboBox x:Name="ShortLength" SelectionChanged="SettingChanged" AutomationProperties.Name="Short clip length"/>
             <CheckBox x:Name="OnlyInGames" Style="{StaticResource Switch}" Content="Only in fullscreen games" Margin="0,6,0,0" Checked="SettingChanged" Unchecked="SettingChanged" ToolTip="Nothing is captured on the desktop. Capture starts within a couple of seconds of going fullscreen and stops a minute after leaving."/>
-            <CheckBox x:Name="FreshAfterSave" Style="{StaticResource Switch}" Content="Start over after saving" Checked="SettingChanged" Unchecked="SettingChanged" ToolTip="The next clip then begins where the last one ended, instead of repeating a part of it."/>
+            <CheckBox x:Name="FreshAfterSave" Style="{StaticResource Switch}" Content="Start over after saving" Checked="SettingChanged" Unchecked="SettingChanged" ToolTip="The next clip then begins where the last one ended, or up to a second before that."/>
 
             <TextBlock Style="{StaticResource Heading}" Text="Video" Margin="0,16,0,0"/>
             <Grid>

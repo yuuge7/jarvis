@@ -17,9 +17,8 @@ public sealed class Recorder
     private string? _recordingPath;
     private bool _saving, _checkDisplays, _closing;
     private int _unwell;
-    private int _unfinished; // files on their way to disk
     private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase); // every one handed out, written yet or not
-    private long _gameSeen = long.MinValue / 2;
+    private long _gameSeen = long.MinValue / 2, _sizeSeen;
 
     public Settings Settings { get; private set; }
     public ReplayEngine? Engine => _engine;
@@ -105,6 +104,11 @@ public sealed class Recorder
         if (_closing) return;
         if (Settings.RecordLimit is > 0 and var minutes && _engine is { IsRecording: true } running && running.RecordingLength.TotalMinutes >= minutes)
             await StopRecordingAsync($"It reached {(minutes % 60 == 0 ? minutes == 60 ? "1 hour" : $"{minutes / 60} hours" : $"{minutes} minutes")}, the limit in your settings.");
+        if (Settings.DiskLimit > 0 && _engine is { IsRecording: true } && _recordingPath is { } path && Clock.Now - _sizeSeen > 15 * Clock.Second)
+        {
+            _sizeSeen = Clock.Now;
+            if (await IsFullAsync(path + ".partial") && _recordingPath == path) await StopRecordingAsync(LimitReached, true);
+        }
         if (Settings is { ReplayOn: true, OnlyInGames: true } && ForegroundApp.Current().Fullscreen) _gameSeen = Clock.Now;
         if (_engine is null) { if (ReplayWanted) await ReconcileAsync(false); return; }
         if (!ReplayWanted && !IsRecording) { await ReconcileAsync(false); return; }
@@ -138,7 +142,7 @@ public sealed class Recorder
             return;
         }
         _saving = true;
-        _unfinished++;
+        using var unfinished = Unfinished.Begin();
         try
         {
             string path = NewPath("");
@@ -151,7 +155,7 @@ public sealed class Recorder
             Log.Write($"Save failed: {e}");
             Notify("Clip not saved", Explain(e), true);
         }
-        finally { _saving = false; _unfinished--; }
+        finally { _saving = false; }
     }
 
     public Task ToggleRecordingAsync() => IsRecording ? StopRecordingAsync(null) : StartRecordingAsync();
@@ -183,7 +187,7 @@ public sealed class Recorder
     {
         if (_engine is not { } engine || _recordingPath is not { } path || !engine.IsRecording) return;
         _recordingPath = null;
-        _unfinished++;
+        using var unfinished = Unfinished.Begin();
         Changed?.Invoke();
         try
         {
@@ -191,7 +195,6 @@ public sealed class Recorder
             Saved("Recording saved", path, because ?? $"{Describe(length)}, {GameOf(path)}", problem);
         }
         catch (Exception e) { Notify("Recording stopped", Explain(e), true); }
-        finally { _unfinished--; }
         if (!ReplayWanted && _lifecycle.CurrentCount > 0) await ReconcileAsync(false);
     }
 
@@ -201,8 +204,8 @@ public sealed class Recorder
     {
         await StopRecordingAsync(null);
         // A long clip can take minutes on a slow drive, and is lost if Jarvis ends before it is written. The limit is for drives that hang.
-        if (_saving) Notify("Finishing your clip", "Jarvis closes once it is saved.", false);
-        for (long until = Clock.Now + 600 * Clock.Second; _unfinished > 0 && Clock.Now < until;) await Task.Delay(100);
+        if (Unfinished.Any) Notify("Finishing your clip", "Jarvis closes once it is done.", false);
+        for (long until = Clock.Now + 600 * Clock.Second; Unfinished.Any && Clock.Now < until;) await Task.Delay(100);
         _closing = true;
         _watch.Stop();
         await ReconcileAsync(false);
@@ -247,7 +250,7 @@ public sealed class Recorder
 
     public async Task ScreenshotAsync()
     {
-        _unfinished++;
+        using var unfinished = Unfinished.Begin();
         try
         {
             string path = NewPath("", Settings.JpegScreenshots ? ".jpg" : ".png");
@@ -276,15 +279,21 @@ public sealed class Recorder
             Log.Write($"Screenshot failed: {e}");
             Notify("Screenshot not saved", Explain(e), true);
         }
-        finally { _unfinished--; }
     }
 
     /// <summary>Refuses to go past the user's limit. Jarvis never deletes clips to make room.</summary>
     private async Task CheckLimitAsync()
     {
+        if (await IsFullAsync()) throw new InvalidOperationException(LimitReached);
+    }
+
+    private string LimitReached => $"Your clips have reached the {Settings.DiskLimit} GB limit. Delete some or raise it in Settings.";
+
+    /// <param name="unfinished">The file of a running recording.</param>
+    private async Task<bool> IsFullAsync(string? unfinished = null)
+    {
         var (folder, limit) = (Settings.Folder, Settings.DiskLimit * 1_000_000_000L);
-        if (limit > 0 && await Task.Run(() => ClipLibrary.SizeOf(folder)) >= limit)
-            throw new InvalidOperationException($"Your clips have reached the {Settings.DiskLimit} GB limit. Delete some or raise it in Settings.");
+        return limit > 0 && await Task.Run(() => ClipLibrary.SizeOf(folder, unfinished)) >= limit;
     }
 
     private void Saved(string title, string path, string detail, bool problem = false)

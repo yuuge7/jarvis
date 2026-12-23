@@ -33,7 +33,7 @@ void Check(string what, bool ok) { Console.WriteLine($"{(ok ? "ok  " : "FAIL")} 
 
 switch (args.ElementAtOrDefault(0))
 {
-    case "unit": Unit(); await UpdateChecks(); break;
+    case "unit": Unit(); await QuitCheck(); await UpdateChecks(); break;
     case "encode": Encode(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]), int.Parse(args[5]), args.Contains("hevc"), args.Contains("tracks"), args.Contains("webcam")); break;
     case "camera": await Camera(args[1]); break;
     case "live": await Live(args[1], int.Parse(args[2]), int.Parse(args[3]), args.Contains("mic")); break;
@@ -91,6 +91,14 @@ void Unit()
     }
     var naming = new Recorder(new Settings { Folder = library }, System.Windows.Threading.Dispatcher.CurrentDispatcher);
     Check("files begun in the same second get names of their own", Enumerable.Range(0, 5).Select(_ => naming.NewPath("", ".png")).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 5);
+    string running = Path.Combine(library, "recording.mp4.partial");
+    long before = ClipLibrary.SizeOf(library);
+    using (var growing = new FileStream(running, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+    {
+        growing.Write(new byte[5000]);
+        growing.Flush();
+        Check("a running recording counts towards the limit", ClipLibrary.SizeOf(library) == before && ClipLibrary.SizeOf(library, running) == before + 5000 && ClipLibrary.SizeOf(library, running + "x") == before);
+    }
     Directory.Delete(library, true);
     Check("the default clips folder is a full path", Path.IsPathFullyQualified(new Settings().Folder));
     Check("a missing camera is never replaced by another", Webcam.Pick(["a", "b"], "b") == 1 && Webcam.Pick(["a", "b"], "c") == -1 && Webcam.Pick(["a", "b"], null) == 0 && Webcam.Pick([], null) == -1);
@@ -131,6 +139,15 @@ void Unit()
         using var after = ring.TakeAfter(9000 * s);
         Check("recording picks up only newer packets", after.Packets.Count == 1);
     }
+
+    foreach (var (bitrate, load) in new[] { (20_000_000, 0.3), (20_000_000, 1.05), (150_000_000, 1.05), (2_000_000, 1.05) })
+        using (var ring = new PacketRing(20 * s, PacketRing.BlockFor(bitrate)))
+        {
+            var picture = new byte[(int)(bitrate / 8 / 60 * load)];
+            for (int i = 0; i < 1200; i++) ring.Add(picture, i * s / 60, s / 60, i % 60 == 0);
+            double needed = 1200.0 * picture.Length;
+            Check($"the replay takes little more memory than it needs ({ring.Stats.Bytes / needed:0.00} times at {bitrate / 1e6:0} Mbit/s)", ring.Stats.Bytes / needed is >= 1 and < 1.3);
+        }
 
     var audio = new AudioRing(2);
     long at = 1_000_000_007;
@@ -212,6 +229,20 @@ void Unit()
     Check("lifts SPS and PPS", NalUnits.ParameterSets(stream, false).SequenceEqual((byte[])[0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 1, 0x68, 3]));
 }
 
+// Quitting must not cut off a file that is still being written, however long it takes.
+async Task QuitCheck()
+{
+    var recorder = new Recorder(new Settings { ReplayOn = false, ShowMessages = false, SaveSound = false }, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+    var (first, second) = (Unfinished.Begin(), Unfinished.Begin());
+    var quitting = recorder.ShutdownAsync();
+    first.Dispose();
+    first.Dispose(); // counts once
+    await Task.Delay(400);
+    bool waited = !quitting.IsCompleted;
+    second.Dispose();
+    Check("quitting waits for files that are being written", waited && await Task.WhenAny(quitting, Task.Delay(5000)) == quitting && !Unfinished.Any);
+}
+
 // Updates, against a made-up GitHub. Nothing here goes online.
 async Task UpdateChecks()
 {
@@ -219,6 +250,8 @@ async Task UpdateChecks()
         && new[] { null, "", "https://example.com/own/repo", "https://github.com/own", "https://github.com/own/repo/../x", "https://x@github.com/own/repo" }.All(a => Updates.RepositoryOf(a) is null));
     bool Newer(string release, string have) => Updates.IsNewer(Version.Parse(release), Updates.Parse(have));
     Check("versions compare by number", Newer("1.10", "1.9+abc") && Newer("2.0", "1.99") && !Newer("1.9", "1.10") && !Newer("1.4", "1.4+abc") && !Newer("1.4", "1.5"));
+    Check("cleaning up spares the files in use, however Windows spells the folder", Updates.Unused([@"C:\Users\Someone Long\Temp\.net\Jarvis\AbC1", @"C:\Users\Someone Long\Temp\.net\Jarvis\Old2"],
+        [@"C:\Windows\System32\ntdll.dll", @"C:\Users\SOMEON~1\Temp\.net\Jarvis\abc1\wpfgfx_cor3.dll"]).SequenceEqual([@"C:\Users\Someone Long\Temp\.net\Jarvis\Old2"]));
     Check("a release replaces a development build of the same number", Newer("1.0", "1.0-dev+abc") && !Newer("1.0", "1.1-dev"));
     Check("the program carries a public key", Updates.OwnKey() is { KeySize: >= 2048 });
 

@@ -16,7 +16,7 @@ public sealed record Settings
     public int ShortSeconds { get; init; } = 15;
     /// <summary>Replay only captures while a fullscreen game or app is in front, and for a minute after.</summary>
     public bool OnlyInGames { get; init; }
-    /// <summary>A clip then never repeats what the one before it already has.</summary>
+    /// <summary>A clip then begins where the one before it ended, or at the keyframe up to a second before that.</summary>
     public bool FreshAfterSave { get; init; }
     public Quality Quality { get; init; } = Quality.Medium;
     /// <summary>Mbit/s when Quality is Custom.</summary>

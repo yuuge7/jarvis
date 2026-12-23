@@ -98,14 +98,14 @@ The settings have five pages: Capture, Sound, Voice, Files and App.
 - **Only in fullscreen games:** instant replay then captures nothing on the desktop. It starts within a couple of
   seconds of a game or app going fullscreen and stops a minute after you leave it. Fullscreen video counts too.
   Recordings you start yourself work anywhere.
-- **Start over after saving:** the next clip begins where the last one ended, so no two clips show the same moment.
+- **Start over after saving:** the next clip begins where the last one ended, or up to a second before that.
 - **Video:** quality or an exact bit rate, H.264 or HEVC, resolution, 30, 60 or 120 fps, which display, and whether the
   mouse pointer shows.
 - **Sound:** PC sound and microphone volume with boost, push to talk, and separate audio tracks.
 - **Voice:** voice commands, their phrases, and how closely they must match.
 - **Webcam:** draws your camera into a corner of clips and recordings, in three sizes, mirrored if you like.
 - **Files:** the clips folder, with or without a folder per game, and a size limit. At the limit Jarvis stops saving and
-  tells you. It never deletes clips on its own.
+  tells you, and a running recording ends there too. It never deletes clips on its own.
 - **New clips:** copy each one to the clipboard right away, stop recordings by themselves after a set time, and save
   screenshots as PNG or JPEG.
 - **On screen:** messages, their corner, how long they stay, their sound and its volume, and an optional status badge.
@@ -120,6 +120,7 @@ The settings have five pages: Capture, Sound, Voice, Files and App.
   describe the sound of your phrases. Your voice ends up in clips only if **Microphone** is on as well.
 - With the webcam on, the camera and its light stay on
   while instant replay or a recording runs. Screenshots never include it.
+- Clips you delete go to the Recycle Bin. Network drives have none, so there Windows asks before a clip is gone for good.
 - Trimming does not re-encode, so quality is untouched, but the result can begin up to a second early.
 - Protected video, such as Netflix in some browsers, records as black.
 - With HDR on, colours in clips can look washed out or too bright. Clips are always SDR.

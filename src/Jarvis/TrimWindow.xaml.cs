@@ -103,7 +103,8 @@ public partial class TrimWindow : Window
         Pause();
         Player.Close(); // lets go of the file
         Player.Source = null;
-        if (await Work(range => ClipTrimmer.TrimOriginal(_path, range.Start, range.End), "")) Close();
+        nint window = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (await Work(range => ClipTrimmer.TrimOriginal(_path, range.Start, range.End, window), "")) Close();
         else { Player.Source = new Uri(_path); Player.Pause(); }
     }
 
@@ -111,8 +112,10 @@ public partial class TrimWindow : Window
     {
         var range = (TimeSpan.FromSeconds(Position.SelectionStart), TimeSpan.FromSeconds(Position.SelectionEnd));
         _busy = true;
+        using var unfinished = Unfinished.Begin();
         ShowTimes("Saving");
         try { await Task.Run(() => work(range)); _busy = false; ShowTimes(done); return true; }
+        catch (OperationCanceledException) { _busy = false; ShowTimes("The clip stays as it was."); return false; }
         catch (Exception e)
         {
             Log.Write($"Trim: {e}");

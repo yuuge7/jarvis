@@ -573,7 +573,11 @@ public partial class MainWindow : Window
 
     private void PlayClick(object sender, RoutedEventArgs e) { if (Target(sender) is { } c) ClipLibrary.Play(c.File.Path); }
     private void RevealClick(object sender, RoutedEventArgs e) { if (Target(sender) is { } c) ClipLibrary.Reveal(c.File.Path); }
-    private void DeleteClick(object sender, RoutedEventArgs e) { foreach (var c in Targets(sender)) ClipLibrary.Recycle(c.File.Path); LoadClips(); }
+    private void DeleteClick(object sender, RoutedEventArgs e)
+    {
+        ClipLibrary.Recycle(new System.Windows.Interop.WindowInteropHelper(this).Handle, [.. Targets(sender).Select(c => c.File.Path)]);
+        LoadClips();
+    }
 
     private void CopyClick(object sender, RoutedEventArgs e)
     {

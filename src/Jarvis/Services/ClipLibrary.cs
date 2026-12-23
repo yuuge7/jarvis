@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
-using Microsoft.VisualBasic.FileIO;
 
 namespace Jarvis;
 
@@ -30,7 +29,9 @@ public static class ClipLibrary
 
     public static bool IsPicture(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg";
 
-    public static long SizeOf(string folder) => Directory.Exists(folder) ? Files(folder).Sum(f => f.Length) : 0;
+    /// <param name="unfinished">A file that is still being written and does not count as a clip yet.</param>
+    public static long SizeOf(string folder, string? unfinished = null) =>
+        (Directory.Exists(folder) ? Files(folder).Sum(f => f.Length) : 0) + (unfinished is not null && new FileInfo(unfinished) is { Exists: true } file ? file.Length : 0);
 
     /// <param name="Shown">The newest ones that match the filter.</param>
     /// <param name="Matching">How many match, shown or not.</param>
@@ -142,12 +143,28 @@ public static class ClipLibrary
         return data;
     }
 
-    public static void Recycle(string path)
+    public static void Recycle(nint owner, params string[] paths)
     {
-        try { RecycleOrThrow(path); } catch (Exception e) { Log.Write($"Delete: {e.Message}"); }
+        try { RecycleOrThrow(owner, paths); } catch (Exception e) { Log.Write($"Delete: {e.Message}"); }
     }
 
-    public static void RecycleOrThrow(string path) => FileSystem.DeleteFile(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+    /// <summary>
+    /// Moves files to the Recycle Bin. Network drives have none, and some files are too big for it. Windows then asks before
+    /// it deletes them for good, and <see cref="OperationCanceledException"/> means the user said no.
+    /// </summary>
+    /// <param name="owner">The window that the question belongs to.</param>
+    public static void RecycleOrThrow(nint owner, params string[] paths)
+    {
+        if (paths.Length == 0) return;
+        if (Array.Find(paths, p => !File.Exists(p)) is { } gone) throw new FileNotFoundException("The clip is gone.", gone);
+        const uint delete = 3;
+        const ushort silent = 0x4, allowUndo = 0x40, warnIfPermanent = 0x4000; // "no confirmation" would also silence the question on network drives
+        var work = new FileOperation { Owner = owner, What = delete, From = string.Join('\0', paths) + "\0", Flags = silent | allowUndo | warnIfPermanent };
+        int result = SHFileOperationW(ref work);
+        const int cancelled = 1223, cancelledByShell = 0x75;
+        if (work.Aborted || result is cancelled or cancelledByShell) throw new OperationCanceledException("Nothing was deleted, because you said no.");
+        if (result != 0) throw new IOException($"Windows could not delete the clip, error 0x{result:X}.");
+    }
 
     /// <summary>The same thumbnail Explorer shows.</summary>
     public static BitmapSource? Thumbnail(string path)
@@ -168,6 +185,21 @@ public static class ClipLibrary
     }
 
     private struct Size32 { public int W, H; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct FileOperation
+    {
+        public nint Owner;
+        public uint What;
+        public string From; // each name ends with a zero, and the list with another
+        public string? To;
+        public ushort Flags;
+        [MarshalAs(UnmanagedType.Bool)] public bool Aborted;
+        public nint Names;
+        public string? Title;
+    }
+
+    [DllImport("shell32", CharSet = CharSet.Unicode)] private static extern int SHFileOperationW(ref FileOperation operation);
 
     [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IShellItemImageFactory { [PreserveSig] int GetImage(Size32 size, int flags, out nint bitmap); }

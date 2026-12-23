@@ -75,7 +75,7 @@ public partial class App : Application
             _recorder.Notify(worked ? "Jarvis is updated" : "The update was not installed", worked ? "It's running again with your settings." : "The version you had is still here. Details are in the log.", !worked);
         _recorder.Start();
         if (!_startHidden) ShowWindow();
-        else if (_hotkeys.Problem is { } problem) Toast.Show("Shortcut not available", problem, _recorder.MonitorHandle, true);
+        else if (_hotkeys.Problem is { } problem) Toast.Show("Shortcut not available", problem, _recorder.MonitorHandle, true, settings.MessageCorner, settings.MessageSeconds);
     }
 
     private async void LookForUpdate()

@@ -18,14 +18,15 @@ public static class ClipTrimmer
     }
 
     /// <summary>Replaces a clip with its trimmed version. The original goes to the Recycle Bin.</summary>
-    public static void TrimOriginal(string path, TimeSpan from, TimeSpan to)
+    /// <param name="owner">The window for Windows' question if there is no Recycle Bin there.</param>
+    public static void TrimOriginal(string path, TimeSpan from, TimeSpan to, nint owner = 0)
     {
         string shorter = path + ".trimming"; // not .mp4, so it never shows up as a clip
         try
         {
             Trim(path, shorter, from, to);
             for (int attempt = 0; ; attempt++) // a player may take a moment to let go of the file
-                try { ClipLibrary.RecycleOrThrow(path); break; }
+                try { ClipLibrary.RecycleOrThrow(owner, path); break; }
                 catch (IOException) when (attempt < 20) { Thread.Sleep(100); }
             File.Move(shorter, path);
         }

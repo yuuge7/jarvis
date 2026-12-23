@@ -7,7 +7,7 @@
   <DockPanel Margin="24,20">
     <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-        <Button x:Name="ReplaceButton" Content="Trim original" Padding="14,8" Margin="0,0,10,0" Click="ReplaceClick" ToolTip="The untrimmed file goes to the Recycle Bin"/>
+        <Button x:Name="ReplaceButton" Content="Trim original" Padding="14,8" Margin="0,0,10,0" Click="ReplaceClick" ToolTip="The untrimmed file goes to the Recycle Bin. Where there is none, Windows asks first."/>
         <Button x:Name="SaveButton" Style="{StaticResource Primary}" Content="Save as new clip" Padding="14,8" Click="SaveClick"/>
       </StackPanel>
       <TextBlock x:Name="Note" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" AutomationProperties.LiveSetting="Polite"/>

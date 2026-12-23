@@ -41,6 +41,7 @@ public partial class ShrinkWindow : Window
         string stem = Path.Combine(Path.GetDirectoryName(_path)!, $"{Path.GetFileNameWithoutExtension(_path)} {megabytes} MB"), target = stem + ".mp4";
         for (int i = 2; File.Exists(target); i++) target = $"{stem} ({i}).mp4";
         _busy = true;
+        using var unfinished = Unfinished.Begin();
         MakeButton.IsEnabled = Limit.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
         Note.Text = "Making the copy";

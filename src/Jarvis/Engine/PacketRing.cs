@@ -64,6 +64,9 @@ public sealed class PacketRing(long length, int blockSize) : IDisposable
     /// <summary>A jump this long means the PC slept or stalled. Footage either side cannot share a clip.</summary>
     private const long MaxGap = 2 * Clock.Second;
 
+    /// <summary>About an eighth of a second. Blocks are never shared between keyframe groups, so large ones would stay half empty.</summary>
+    internal static int BlockFor(int bitrate) => Math.Max(1 << 16, bitrate / 64);
+
     private readonly Lock _lock = new();
     private readonly Queue<Segment> _segments = new();
     private Segment? _current;

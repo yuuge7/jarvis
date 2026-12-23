@@ -19,11 +19,18 @@ public static class ForegroundApp
         if (!GetWindowRect(window, out var r) || !GetMonitorInfoW(MonitorFromWindow(window, 2), ref info)) return default;
         var m = info.Monitor;
         bool full = r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
-        GetWindowThreadProcessId(window, out uint pid);
-        return (NameOf(pid), full);
+        return (NameOf(ProcessOf(window)), full);
     }
 
-    private static string? NameOf(uint pid)
+    /// <summary>Apps from the Microsoft Store often sit in a frame that belongs to Windows. The app itself is the window inside.</summary>
+    internal static uint ProcessOf(nint window)
+    {
+        nint inside = FindWindowExW(window, 0, "Windows.UI.Core.CoreWindow", null);
+        GetWindowThreadProcessId(inside != 0 ? inside : window, out uint pid);
+        return pid;
+    }
+
+    internal static string? NameOf(uint pid)
     {
         const uint queryLimited = 0x1000; // allowed even for elevated and anti-cheat protected games
         nint process = OpenProcess(queryLimited, false, pid);
@@ -72,6 +79,7 @@ public static class ForegroundApp
     [DllImport("user32")] private static extern nint MonitorFromWindow(nint window, uint flags);
     [DllImport("user32")] internal static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern nint FindWindowExW(nint parent, nint after, string cls, string? title);
     [DllImport("kernel32")] private static extern nint OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageNameW(nint process, uint flags, StringBuilder name, ref int size);
     [DllImport("kernel32")] private static extern bool CloseHandle(nint handle);

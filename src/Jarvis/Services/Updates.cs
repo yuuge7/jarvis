@@ -232,11 +232,20 @@ public sealed partial class Updates : IDisposable
         // .NET unpacks some DLLs of every version into a folder of its own in Temp, and never removes them.
         try
         {
-            var inUse = Process.GetCurrentProcess().Modules.Cast<ProcessModule>().Select(m => Path.GetDirectoryName(m.FileName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (string folder in Directory.GetDirectories(Path.Combine(Path.GetTempPath(), ".net", "Jarvis")))
-                if (!inUse.Contains(folder)) Directory.Delete(folder, true);
+            var loaded = Process.GetCurrentProcess().Modules.Cast<ProcessModule>().Select(m => m.FileName);
+            foreach (string folder in Unused(Directory.GetDirectories(Path.Combine(Path.GetTempPath(), ".net", "Jarvis")), loaded)) Directory.Delete(folder, true);
         }
         catch (Exception e) { Log.Write($"Clean up: {e.Message}"); }
+    }
+
+    /// <summary>
+    /// The folders that none of the loaded files came from. Goes by the folder's own name, which is different for every
+    /// version, because Windows may spell the way there differently, such as C:\Users\SOMEON~1.
+    /// </summary>
+    internal static List<string> Unused(IEnumerable<string> folders, IEnumerable<string> loaded)
+    {
+        var inUse = loaded.Select(f => Path.GetFileName(Path.GetDirectoryName(f))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. folders.Where(f => !inUse.Contains(Path.GetFileName(f)))];
     }
 
     internal void Say(string status) { Status = status; Changed?.Invoke(); }

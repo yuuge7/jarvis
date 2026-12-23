@@ -61,7 +61,7 @@ public sealed class ReplayEngine : IDisposable
         (_settings, Display) = (settings, display);
         (Width, Height) = settings.VideoSize(display.Width, display.Height);
         int bitrate = settings.Bitrate(Width, Height);
-        _ring = new PacketRing(settings.ReplaySeconds * Clock.Second, Math.Max(1 << 20, bitrate / 8));
+        _ring = new PacketRing(settings.ReplaySeconds * Clock.Second, PacketRing.BlockFor(bitrate));
         // Spare seconds cover the lead-in to the first keyframe and the time it takes to write a clip out.
         _system = new AudioRing(settings.ReplaySeconds + 30);
         _microphone = new AudioRing(settings.ReplaySeconds + 30);
@@ -248,7 +248,7 @@ public sealed class ReplayEngine : IDisposable
     }
 
     /// <summary>Writes the last <paramref name="seconds"/> to <paramref name="path"/>. Returns the clip's length.</summary>
-    /// <param name="fresh">Leaves out what the previous fresh clip already has.</param>
+    /// <param name="fresh">Leaves out what the previous fresh clip already has, except for up to a second before the next keyframe.</param>
     public Task<TimeSpan> SaveAsync(string path, int seconds, bool fresh = false)
     {
         long to = Clock.Now, from = to - seconds * Clock.Second;
