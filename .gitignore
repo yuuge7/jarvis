@@ -1,0 +1,39 @@
+# Build output
+bin/
+obj/
+dist/
+artifacts/
+
+# Signing key: whoever has these can sign as Jarvis. Never commit them.
+*.pfx
+*.p12
+*.snk
+*.key
+*.pem
+*.password.txt
+
+# Notes stay local, only README.md is public
+*.md
+!README.md
+
+# Editors and tools
+.vs/
+.vscode/
+.idea/
+.claude/
+*.user
+*.suo
+*.binlog
+__pycache__/
+*.pyc
+.venv/
+
+# Clips and logs from test runs
+*.mp4
+*.partial
+*.trimming
+*.log
+
+# Windows
+Thumbs.db
+Desktop.ini

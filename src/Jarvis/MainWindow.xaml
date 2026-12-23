@@ -1,0 +1,258 @@
+<Window x:Class="Jarvis.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:Jarvis"
+        Title="Jarvis" Width="1020" Height="740" MinWidth="800" MinHeight="560" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Face}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="13.5"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" Icon="Assets/Jarvis.ico">
+  <Grid Margin="24,20,24,0">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
+
+    <!-- The display: what a clip would hold if saved right now. -->
+    <Border Grid.ColumnSpan="2" Background="{StaticResource Glass}" CornerRadius="8" Padding="20,14,20,12">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top">
+          <TextBlock x:Name="RecordingTime" DockPanel.Dock="Right" FontFamily="{StaticResource Din}" FontSize="22" Foreground="#FF9C8A" VerticalAlignment="Center"/>
+          <StackPanel>
+            <TextBlock x:Name="StatusTitle" FontFamily="{StaticResource Din}" FontSize="22" Foreground="{StaticResource Phosphor}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock x:Name="StatusDetail" Foreground="#A9C4BA" Margin="0,2,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </DockPanel>
+        <c:TapeStrip x:Name="Strip" Height="104" Margin="0,10,0,0" AutomationProperties.Name="Sound and picture held in memory"/>
+      </DockPanel>
+    </Border>
+
+    <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,14,0,18">
+      <Button x:Name="SaveButton" Style="{StaticResource Primary}" Padding="18,10" Margin="0,0,10,0" Click="SaveClick" AutomationProperties.Name="{Binding Text, ElementName=SaveText}">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock x:Name="SaveText" FontWeight="SemiBold"/>
+          <TextBlock x:Name="SaveKeys" Margin="12,0,0,0" Foreground="#D3DCFA"/>
+        </StackPanel>
+      </Button>
+      <Button x:Name="RecordButton" Padding="18,10" Margin="0,0,10,0" Click="RecordClick" AutomationProperties.Name="{Binding Text, ElementName=RecordText}">
+        <StackPanel Orientation="Horizontal">
+          <Ellipse Width="10" Height="10" Fill="{DynamicResource Red}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="RecordText" FontWeight="SemiBold"/>
+          <TextBlock x:Name="RecordKeys" Margin="12,0,0,0" Foreground="{DynamicResource Muted}"/>
+        </StackPanel>
+      </Button>
+      <Button x:Name="ScreenshotButton" Padding="18,10" Margin="0,0,10,0" Click="ScreenshotClick" AutomationProperties.Name="Take a screenshot">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="Screenshot" FontWeight="SemiBold"/>
+          <TextBlock x:Name="ScreenshotKeys" Margin="12,0,0,0" Foreground="{DynamicResource Muted}"/>
+        </StackPanel>
+      </Button>
+      <TextBlock x:Name="HotkeyProblem" Foreground="{DynamicResource Red}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="460" Visibility="Collapsed"/>
+    </WrapPanel>
+
+    <!-- Only there when a newer release is. -->
+    <Border x:Name="UpdateRow" Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource Panel}" CornerRadius="8" Padding="16,8,8,8" Margin="0,0,0,16" Visibility="Collapsed">
+      <DockPanel>
+        <Button x:Name="UpdateButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Update" Click="UpdateClick"/>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="What's new" Margin="0,0,8,0" Click="WhatsNewClick"/>
+        <TextBlock x:Name="UpdateText" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" AutomationProperties.LiveSetting="Polite"/>
+      </DockPanel>
+    </Border>
+
+    <DockPanel Grid.Row="3" Margin="0,0,24,0">
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Open folder" Click="OpenFolderClick"/>
+        <TextBlock Style="{StaticResource Heading}" Text="Clips" VerticalAlignment="Center"/>
+        <ComboBox x:Name="Filter" Width="170" HorizontalAlignment="Left" Margin="16,0,0,0" SelectionChanged="FilterChanged" AutomationProperties.Name="Show"/>
+      </DockPanel>
+      <Button x:Name="OlderButton" DockPanel.Dock="Bottom" Style="{StaticResource Link}" Content="Show older clips" HorizontalAlignment="Left" Margin="0,4,0,12" Click="OlderClick" Visibility="Collapsed"/>
+      <Grid>
+        <TextBlock x:Name="NoClips" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,40,0" Visibility="Collapsed"/>
+        <ListBox x:Name="Clips" SelectionMode="Extended" Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"
+                 KeyDown="ClipKeyDown" MouseDoubleClick="ClipDoubleClick" ButtonBase.Click="ClipToolClick" ContextMenuOpening="ClipMenuOpening" AutomationProperties.Name="Clips">
+          <ListBox.ContextMenu>
+            <ContextMenu>
+              <MenuItem Header="Open" Click="PlayClick"/>
+              <MenuItem x:Name="TrimItem" Header="Trim" Click="TrimClick"/>
+              <MenuItem Header="Copy" Click="CopyClick"/>
+              <MenuItem x:Name="ShrinkItem" Header="Make a small copy" Click="ShrinkClick"/>
+              <MenuItem x:Name="RenameItem" Header="Rename" InputGestureText="F2" Click="RenameClick"/>
+              <MenuItem Header="Show in folder" Click="RevealClick"/>
+              <Separator/>
+              <MenuItem Header="Move to Recycle Bin" Click="DeleteClick"/>
+            </ContextMenu>
+          </ListBox.ContextMenu>
+          <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+          <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem">
+              <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+              <Setter Property="Margin" Value="0,0,14,16"/>
+              <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/>
+              <Setter Property="Template">
+                <Setter.Value>
+                  <ControlTemplate TargetType="ListBoxItem">
+                    <StackPanel Width="192" Background="Transparent">
+                      <Border x:Name="Frame" Height="108" Background="{StaticResource Glass}" CornerRadius="5" BorderThickness="2" BorderBrush="Transparent">
+                        <Grid>
+                          <Border CornerRadius="3"><Border.Background><ImageBrush ImageSource="{Binding Image}" Stretch="UniformToFill"/></Border.Background></Border>
+                          <Border Background="#D010231F" CornerRadius="3" Padding="6,1,6,2" Margin="6" HorizontalAlignment="Right" VerticalAlignment="Bottom" Visibility="{Binding LengthVisibility}">
+                            <TextBlock Text="{Binding File.LengthText}" Foreground="White" FontFamily="{StaticResource Din}" FontSize="12"/>
+                          </Border>
+                          <StackPanel x:Name="Tools" Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="6" Visibility="Hidden">
+                            <Button Padding="8,2" FontSize="12" Content="Open" Tag="Open" Focusable="False"/>
+                            <Button Padding="8,2" FontSize="12" Content="Trim" Tag="Trim" Margin="4,0,0,0" Focusable="False" Visibility="{Binding TrimVisibility}"/>
+                            <Button Padding="8,2" FontSize="12" Content="Copy" Tag="Copy" Margin="4,0,0,0" Focusable="False" ToolTip="Copy the file, then paste it into a chat or folder"/>
+                            <Button Padding="7,2" FontSize="12" Content="•••" Tag="More" Margin="4,0,0,0" Focusable="False" ToolTip="More" AutomationProperties.Name="More"/>
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                      <TextBlock Text="{Binding File.Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="1,6,0,0" ToolTip="{Binding File.Name}"/>
+                      <TextBlock Text="{Binding File.Details}" Foreground="{DynamicResource Muted}" FontSize="12.5" Margin="1,1,0,0"/>
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tools" Property="Visibility" Value="Visible"/></Trigger>
+                      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Setter.Value>
+              </Setter>
+            </Style>
+          </ListBox.ItemContainerStyle>
+        </ListBox>
+      </Grid>
+    </DockPanel>
+
+    <Border Grid.Row="3" Grid.Column="1" Background="{DynamicResource Panel}" CornerRadius="8,8,0,0">
+      <TabControl x:Name="Tabs" AutomationProperties.Name="Settings">
+        <TabItem Header="Capture" x:Name="CaptureTab"><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Margin="18,14,18,18">
+          <CheckBox x:Name="ReplayOn" Style="{StaticResource Switch}" Checked="SettingChanged" Unchecked="SettingChanged"><TextBlock Text="Instant replay" FontWeight="SemiBold"/></CheckBox>
+          <StackPanel x:Name="CaptureSettings">
+            <DockPanel Margin="0,8,0,2"><TextBlock x:Name="LengthText" DockPanel.Dock="Right"/><TextBlock Foreground="{DynamicResource Muted}" Text="Clip length"/></DockPanel>
+            <Slider x:Name="Length" SmallChange="1" LargeChange="4" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SliderChanged" AutomationProperties.Name="Clip length"/>
+            <TextBlock Style="{StaticResource Label}" Text="Short clip, with its own shortcut"/>
+            <ComboBox x:Name="ShortLength" SelectionChanged="SettingChanged" AutomationProperties.Name="Short clip length"/>
+            <CheckBox x:Name="OnlyInGames" Style="{StaticResource Switch}" Content="Only in fullscreen games" Margin="0,6,0,0" Checked="SettingChanged" Unchecked="SettingChanged" ToolTip="Nothing is captured on the desktop. Capture starts within a couple of seconds of going fullscreen and stops a minute after leaving."/>
+            <CheckBox x:Name="FreshAfterSave" Style="{StaticResource Switch}" Content="Start over after saving" Checked="SettingChanged" Unchecked="SettingChanged" ToolTip="The next clip then begins where the last one ended, instead of repeating a part of it."/>
+
+            <TextBlock Style="{StaticResource Heading}" Text="Video" Margin="0,16,0,0"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Style="{StaticResource Label}" Text="Quality"/>
+                <ComboBox x:Name="QualityBox" SelectionChanged="SettingChanged" AutomationProperties.Name="Quality"/>
+                <TextBlock Style="{StaticResource Label}" Text="Resolution"/>
+                <ComboBox x:Name="Resolution" SelectionChanged="SettingChanged" AutomationProperties.Name="Resolution"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Style="{StaticResource Label}" Text="Codec"/>
+                <ComboBox x:Name="Codec" SelectionChanged="SettingChanged" AutomationProperties.Name="Codec"/>
+                <TextBlock Style="{StaticResource Label}" Text="Frame rate"/>
+                <ComboBox x:Name="FrameRate" SelectionChanged="SettingChanged" AutomationProperties.Name="Frame rate"/>
+              </StackPanel>
+            </Grid>
+            <StackPanel x:Name="BitrateRow">
+              <DockPanel Margin="0,12,0,2"><TextBlock x:Name="BitrateText" DockPanel.Dock="Right"/><TextBlock Foreground="{DynamicResource Muted}" Text="Bit rate"/></DockPanel>
+              <Slider x:Name="Bitrate" Minimum="5" Maximum="150" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SliderChanged" AutomationProperties.Name="Bit rate"/>
+            </StackPanel>
+            <TextBlock Style="{StaticResource Label}" Text="Display"/>
+            <ComboBox x:Name="DisplayBox" SelectionChanged="SettingChanged" AutomationProperties.Name="Display"/>
+          </StackPanel>
+          <TextBlock x:Name="MemoryNote" Style="{StaticResource Small}" Margin="0,8,0,0"/>
+          <CheckBox x:Name="Pointer" Style="{StaticResource Switch}" Content="Show the mouse pointer" Margin="0,6,0,0" Checked="SettingChanged" Unchecked="SettingChanged"/>
+
+          <TextBlock Style="{StaticResource Heading}" Text="Webcam" Margin="0,18,0,4"/>
+          <CheckBox x:Name="Webcam" Style="{StaticResource Switch}" Content="Show webcam in clips" Checked="SettingChanged" Unchecked="SettingChanged"/>
+          <StackPanel x:Name="WebcamRows">
+            <Border Height="149" Background="{StaticResource Glass}" CornerRadius="5" Margin="0,6,0,0">
+              <Grid>
+                <TextBlock x:Name="WebcamNote" Foreground="#A9C4BA" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="16,0"/>
+                <Image x:Name="WebcamPreview" Margin="4" AutomationProperties.Name="Webcam preview"/>
+              </Grid>
+            </Border>
+            <ComboBox x:Name="WebcamBox" Margin="0,8,0,0" SelectionChanged="SettingChanged" AutomationProperties.Name="Webcam device"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Style="{StaticResource Label}" Text="Corner"/>
+                <ComboBox x:Name="WebcamCorner" SelectionChanged="SettingChanged" AutomationProperties.Name="Webcam corner"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Style="{StaticResource Label}" Text="Size"/>
+                <ComboBox x:Name="WebcamSize" SelectionChanged="SettingChanged" AutomationProperties.Name="Webcam size"/>
+              </StackPanel>
+            </Grid>
+            <CheckBox x:Name="WebcamMirror" Style="{StaticResource Switch}" Content="Mirror" Margin="0,6,0,0" Checked="SettingChanged" Unchecked="SettingChanged"/>
+            <TextBlock Style="{StaticResource Small}" Margin="0,4,0,0" Text="You see it in clips and recordings, not on your screen or in screenshots. The camera stays on while instant replay or a recording runs."/>
+          </StackPanel>
+        </StackPanel></ScrollViewer></TabItem>
+        <TabItem Header="Sound" x:Name="SoundTab"><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Margin="18,14,18,18">
+          <CheckBox x:Name="SystemAudio" Style="{StaticResource Switch}" Content="PC sound" Checked="SettingChanged" Unchecked="SettingChanged"/>
+          <DockPanel x:Name="SystemVolumeRow"><TextBlock x:Name="SystemVolumeText" DockPanel.Dock="Right" Width="46" TextAlignment="Right" VerticalAlignment="Center"/>
+            <Slider x:Name="SystemVolume" Maximum="200" SmallChange="5" LargeChange="20" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="SliderChanged" AutomationProperties.Name="PC sound volume"/></DockPanel>
+          <CheckBox x:Name="Microphone" Style="{StaticResource Switch}" Content="Microphone" Checked="SettingChanged" Unchecked="SettingChanged"/>
+          <ComboBox x:Name="MicrophoneBox" Margin="0,4,0,4" SelectionChanged="SettingChanged" AutomationProperties.Name="Microphone device" ToolTip="Used for clips and for voice commands"/>
+          <StackPanel x:Name="MicrophoneRows">
+            <DockPanel><TextBlock x:Name="MicrophoneVolumeText" DockPanel.Dock="Right" Width="46" TextAlignment="Right" VerticalAlignment="Center"/>
+              <Slider x:Name="MicrophoneVolume" Maximum="400" SmallChange="5" LargeChange="20" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="SliderChanged" AutomationProperties.Name="Microphone volume" ToolTip="Above 100% boosts a quiet microphone"/></DockPanel>
+            <CheckBox x:Name="PushToTalk" Style="{StaticResource Switch}" Content="Push to talk" Checked="SettingChanged" Unchecked="SettingChanged"/>
+            <DockPanel x:Name="TalkRow" MinHeight="38"><Button x:Name="TalkButton" DockPanel.Dock="Right" MinWidth="126" Margin="0,3" Click="HotkeyClick" LostKeyboardFocus="HotkeyLostFocus" PreviewKeyDown="HotkeyKeyDown" AutomationProperties.Name="Push to talk key"/><TextBlock Text="Hold to talk" VerticalAlignment="Center"/></DockPanel>
+          </StackPanel>
+          <CheckBox x:Name="SeparateTracks" Style="{StaticResource Switch}" Content="Separate audio tracks" Checked="SettingChanged" Unchecked="SettingChanged" ToolTip="Puts the microphone on its own track for video editors. Most players only play the first track."/>
+        </StackPanel></ScrollViewer></TabItem>
+        <TabItem Header="Voice" x:Name="VoiceTab"><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Margin="18,14,18,18">
+          <CheckBox x:Name="Voice" Style="{StaticResource Switch}" Content="Voice commands" Checked="SettingChanged" Unchecked="SettingChanged"/>
+          <StackPanel x:Name="VoiceRows">
+            <TextBlock x:Name="VoiceNote" Style="{StaticResource Small}" Margin="0,2,0,4" AutomationProperties.LiveSetting="Polite"/>
+            <StackPanel x:Name="PhraseRows"/>
+            <TextBlock Style="{StaticResource Label}" Text="How closely it must match"/>
+            <ComboBox x:Name="VoiceMatch" SelectionChanged="SettingChanged" AutomationProperties.Name="How closely it must match" ToolTip="Loose if Jarvis misses you, Strict if it reacts when it shouldn't"/>
+            <TextBlock Style="{StaticResource Small}" Margin="0,8,0,0" Text="Click one to choose what to say. The microphone listens the whole time this is on, but nothing you say is kept or leaves this PC."/>
+          </StackPanel>
+        </StackPanel></ScrollViewer></TabItem>
+        <TabItem Header="Files" x:Name="FilesTab"><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Margin="18,14,18,18">
+          <TextBlock Style="{StaticResource Heading}" Text="Clips folder" Margin="0,0,0,4"/>
+          <DockPanel><Button DockPanel.Dock="Right" Content="Change" Click="ChangeFolderClick" Margin="10,0,0,0"/><TextBlock x:Name="FolderText" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel>
+          <CheckBox x:Name="GameFolders" Style="{StaticResource Switch}" Content="One folder per game" Margin="0,6,0,0" Checked="SettingChanged" Unchecked="SettingChanged" ToolTip="Applies to new clips. The ones you have stay where they are."/>
+          <TextBlock Style="{StaticResource Label}" Margin="0,8,0,5" Text="Stop saving when the folder reaches"/>
+          <ComboBox x:Name="DiskLimit" SelectionChanged="SettingChanged" AutomationProperties.Name="Disk space limit"/>
+          <TextBlock x:Name="DiskUse" Style="{StaticResource Small}" Margin="0,6,0,0"/>
+
+          <TextBlock Style="{StaticResource Heading}" Text="New clips" Margin="0,18,0,4"/>
+          <CheckBox x:Name="CopyNew" Style="{StaticResource Switch}" Content="Copy to the clipboard" Checked="SettingChanged" Unchecked="SettingChanged" ToolTip="Every new clip, recording or screenshot is ready to paste into a chat. It replaces what you copied before."/>
+          <TextBlock Style="{StaticResource Label}" Margin="0,8,0,5" Text="Stop recordings by themselves after"/>
+          <ComboBox x:Name="RecordLimit" SelectionChanged="SettingChanged" AutomationProperties.Name="Stop recordings by themselves after"/>
+          <TextBlock Style="{StaticResource Label}" Text="Screenshots"/>
+          <ComboBox x:Name="PictureType" SelectionChanged="SettingChanged" AutomationProperties.Name="Screenshot format"/>
+        </StackPanel></ScrollViewer></TabItem>
+        <TabItem Header="App" x:Name="AppTab"><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel Margin="18,14,18,18">
+          <CheckBox x:Name="AutoStart" Style="{StaticResource Switch}" Content="Start with Windows" Checked="AutoStartChanged" Unchecked="AutoStartChanged"/>
+          <TextBlock Style="{StaticResource Label}" Margin="0,8,0,5" Text="Colours"/>
+          <ComboBox x:Name="LookBox" SelectionChanged="SettingChanged" AutomationProperties.Name="Colours"/>
+          <CheckBox x:Name="CheckUpdates" Style="{StaticResource Switch}" Content="Look for updates" Margin="0,8,0,0" Checked="SettingChanged" Unchecked="SettingChanged" ToolTip="Asks GitHub once a day whether there is a newer release. Nothing is installed without you."/>
+          <TextBlock x:Name="UpdateNote" Style="{StaticResource Small}" Margin="0,2,0,0" AutomationProperties.LiveSetting="Polite"/>
+          <Button x:Name="CheckNow" Style="{StaticResource Link}" Content="Check now" HorizontalAlignment="Left" Margin="-6,2,0,0" Click="CheckNowClick"/>
+          <TextBlock x:Name="VersionText" Style="{StaticResource Small}" Margin="0,8,0,0"/>
+
+          <TextBlock Style="{StaticResource Heading}" Text="Shortcuts" Margin="0,18,0,4"/>
+          <StackPanel x:Name="HotkeyRows"/>
+          <TextBlock Style="{StaticResource Small}" Margin="0,4,0,0" Text="Click one and press the new keys. Backspace removes it."/>
+
+          <TextBlock Style="{StaticResource Heading}" Text="On screen" Margin="0,18,0,4"/>
+          <CheckBox x:Name="ShowMessages" Style="{StaticResource Switch}" Content="Show messages" Checked="SettingChanged" Unchecked="SettingChanged" ToolTip="Problems are always shown"/>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Label}" Margin="0,6,0,5" Text="Corner"/>
+              <ComboBox x:Name="MessageCorner" SelectionChanged="MessageChanged" AutomationProperties.Name="Message corner"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Style="{StaticResource Label}" Margin="0,6,0,5" Text="Stay for"/>
+              <ComboBox x:Name="MessageSeconds" SelectionChanged="MessageChanged" AutomationProperties.Name="How long messages stay"/>
+            </StackPanel>
+          </Grid>
+          <CheckBox x:Name="SaveSound" Style="{StaticResource Switch}" Content="Play a sound with messages" Margin="0,6,0,0" Checked="SettingChanged" Unchecked="SettingChanged"/>
+          <DockPanel x:Name="SoundVolumeRow"><TextBlock x:Name="SoundVolumeText" DockPanel.Dock="Right" Width="46" TextAlignment="Right" VerticalAlignment="Center"/>
+            <Slider x:Name="SoundVolume" Minimum="10" Maximum="300" SmallChange="10" LargeChange="50" TickFrequency="10" IsSnapToTickEnabled="True" ValueChanged="SliderChanged" AutomationProperties.Name="Message sound volume"/></DockPanel>
+          <TextBlock Style="{StaticResource Label}" Text="Status badge"/>
+          <ComboBox x:Name="IndicatorBox" SelectionChanged="SettingChanged" AutomationProperties.Name="Status badge"/>
+        </StackPanel></ScrollViewer></TabItem>
+      </TabControl>
+    </Border>
+  </Grid>
+</Window>

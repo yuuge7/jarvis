@@ -1,0 +1,165 @@
+name: Release
+
+# Every push to main becomes a new release, "Jarvis vX.Y".
+# Every new pull request from this repository becomes a pre-release, so it can be tried before merging.
+# The version is one above the newest tag. Tags are only ever created, never moved, so no release replaces another.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  check:
+    name: Build and check
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Unit checks
+        run: dotnet run --project tests/Jarvis.Checks -- unit
+
+  release:
+    name: Release
+    # Pull requests from forks and from Dependabot get no signing key from GitHub, so they are only checked above.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.action == 'opened' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.actor != 'dependabot[bot]')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      PULL_REQUEST: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          fetch-depth: 0 # the changelog needs the history
+          persist-credentials: false
+
+      - name: Get the signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if (-not $env:SIGNING_KEY -or -not $env:SIGNING_PASSWORD) {
+            throw 'Add the repository secrets SIGNING_KEY and SIGNING_PASSWORD first. The README explains how, under "Releases".'
+          }
+          [IO.File]::WriteAllBytes("$PWD/jarvis-signing.pfx", [Convert]::FromBase64String($env:SIGNING_KEY))
+          [IO.File]::WriteAllText("$PWD/jarvis-signing.password.txt", $env:SIGNING_PASSWORD)
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Unit checks
+        run: dotnet run --project tests/Jarvis.Checks -- unit
+
+      - name: Claim the next version
+        id: version
+        run: |
+          $project = [xml](Get-Content src/Jarvis/Jarvis.csproj -Raw)
+          $next = [version]"$($project.Project.PropertyGroup.VersionPrefix)".Trim()
+          $refs = gh api --paginate "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref'
+          if ($LASTEXITCODE) { throw 'Could not list the tags.' }
+          foreach ($ref in $refs) {
+            if ($ref -match '^refs/tags/v(\d+)\.(\d+)$') {
+              $after = [version]::new([int]$Matches[1], [int]$Matches[2] + 1)
+              if ($after -gt $next) { $next = $after }
+            }
+          }
+          # Creating a tag fails if it exists, so two runs at the same time can't end up with the same version.
+          for ($try = 0; $try -lt 50; $try++) {
+            $answer = gh api "repos/$env:GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$next" -f "sha=$env:COMMIT" 2>&1 | Out-String
+            if ($LASTEXITCODE -eq 0) {
+              "number=$next" >> $env:GITHUB_OUTPUT
+              "tag=v$next" >> $env:GITHUB_OUTPUT
+              Write-Host "This is v$next"
+              exit 0
+            }
+            if ($answer -notmatch 'already exists') { throw "Could not create the tag v${next}: $answer" }
+            $next = [version]::new($next.Major, $next.Minor + 1)
+          }
+          throw 'Found no free version.'
+
+      - name: Build and sign
+        env:
+          NUMBER: ${{ steps.version.outputs.number }}
+        run: ./publish.cmd "-p:Version=$env:NUMBER"
+
+      - name: Write the changelog
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          # Everything since the last full release this commit builds on. Pre-releases don't count, or merging a
+          # pull request would leave the release with an empty list.
+          $previous = $null
+          $tags = gh release list --repo $env:GITHUB_REPOSITORY --limit 1000 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE) { throw 'Could not list the releases.' }
+          foreach ($tag in $tags | Where-Object { $_ -match '^v\d+\.\d+$' } | Sort-Object { [version]$_.Substring(1) } -Descending) {
+            git merge-base --is-ancestor "refs/tags/$tag" $env:COMMIT 2>$null
+            if ($LASTEXITCODE -eq 0) { $previous = $tag; break }
+          }
+          $range = if ($previous) { "refs/tags/$previous..$env:COMMIT" } else { $env:COMMIT }
+          $commits = @(git log $range --no-merges --max-count=300 --pretty='format:%h%x09%s')
+          if ($LASTEXITCODE) { throw 'Could not read the commit messages.' }
+
+          $groups = [ordered]@{ New = @(); Fixed = @(); Changed = @() }
+          foreach ($commit in $commits) {
+            $hash, $message = $commit -split "`t", 2
+            $group = 'Changed'
+            if ($message -match '^(\w+)(\([^)]*\))?!?:\s*(.+)$') { # "feat: ..." and "fix(sound): ..."
+              if ($Matches[1] -eq 'feat') { $group = 'New'; $message = $Matches[3] }
+              elseif ($Matches[1] -eq 'fix') { $group = 'Fixed'; $message = $Matches[3] }
+            }
+            $message = $message.Replace('@', "@$([char]0x200B)") # an @name in a commit must not notify anyone
+            $groups[$group] += "- $message ($hash)"
+          }
+
+          $notes = @()
+          if ($env:PULL_REQUEST) { $notes += "Preview of #$env:PULL_REQUEST, which is not merged yet.", '' }
+          $notes += '## Changelog', ''
+          foreach ($group in $groups.Keys) {
+            if ($groups[$group]) { $notes += "### $group", ''; $notes += $groups[$group]; $notes += '' }
+          }
+          if (-not $commits) { $notes += "No new commits since $previous.", '' }
+          if ($previous) { $notes += "[All changes since $previous]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/compare/$previous...$env:TAG)", '' }
+          $notes += "SHA-256 of Jarvis.exe: ``$((Get-FileHash dist/Jarvis.exe).Hash)``"
+          $notes | Set-Content CHANGELOG.md -Encoding utf8
+          Get-Content CHANGELOG.md >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Publish the release
+        id: publish
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $options = @(if ($env:PULL_REQUEST) { '--prerelease' })
+          gh release create $env:TAG dist/Jarvis.exe dist/Jarvis.exe.sig CHANGELOG.md --repo $env:GITHUB_REPOSITORY --verify-tag --title "Jarvis $env:TAG" --notes-file CHANGELOG.md @options
+
+      - name: Give the version back if something failed
+        if: (failure() || cancelled()) && steps.version.outputs.tag && steps.publish.outcome != 'success'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release delete $env:TAG --repo $env:GITHUB_REPOSITORY --yes 2>$null
+          gh api --method DELETE "repos/$env:GITHUB_REPOSITORY/git/refs/tags/$env:TAG"

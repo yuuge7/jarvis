@@ -1,0 +1,16 @@
+<Window x:Class="Jarvis.RenameWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Rename clip" Width="440" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Face}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="13.5" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display" Icon="Assets/Jarvis.ico">
+  <StackPanel Margin="24,14,24,20">
+    <TextBlock Style="{StaticResource Label}" Text="Name"/>
+    <TextBox x:Name="NewName" Padding="8,6" MaxLength="150" AutomationProperties.Name="Name"/>
+    <TextBlock x:Name="Problem" Foreground="{DynamicResource Red}" TextWrapping="Wrap" Margin="0,8,0,0" MinHeight="19" AutomationProperties.LiveSetting="Assertive"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+      <Button Content="Cancel" Padding="14,8" Margin="0,0,10,0" IsCancel="True"/>
+      <Button x:Name="RenameButton" Style="{StaticResource Primary}" Content="Rename" Padding="14,8" IsDefault="True" Click="RenameClick"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

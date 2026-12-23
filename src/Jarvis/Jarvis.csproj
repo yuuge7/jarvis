@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Jarvis.ico</ApplicationIcon>
+    <!-- Releases count up by themselves from the newest tag. Raise this to jump ahead, for example to 2.0. -->
+    <VersionPrefix>1.0</VersionPrefix>
+    <VersionSuffix>dev</VersionSuffix>
+    <Product>Jarvis</Product>
+    <!-- Stamps in the address of the git remote "origin", without any password. The app looks there for updates. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <AssemblyTitle>Jarvis</AssemblyTitle>
+    <!-- WFO0003 is WinForms advice; DPI awareness here belongs to WPF and the manifest. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- WinForms is referenced only for the tray icon; keep its namespaces out of the way of WPF. -->
+    <Using Include="System.IO" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <!-- Program.cs has its own Main, so App.xaml is a plain page. -->
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
+    <Resource Include="Assets\Jarvis.ico" />
+    <EmbeddedResource Include="Assets\*.onnx" LogicalName="%(Filename)" />
+    <!-- The public half of the signing key. Updates must be signed with the private one. -->
+    <EmbeddedResource Include="Assets\signing-key.cer" LogicalName="signing-key" />
+    <InternalsVisibleTo Include="Jarvis.Checks" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.28.0" />
+    <!-- Only for its onnxruntime.dll. Microsoft's own build of it needs the Visual C++ runtime, which not every PC has. -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.win-x64" Version="2.0.4" ExcludeAssets="all" GeneratePathProperty="true" />
+    <None Include="$(Pkgorg_k2fsa_sherpa_onnx_runtime_win-x64)\runtimes\win-x64\native\onnxruntime.dll" Link="onnxruntime.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.9.0" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
+    <PackageReference Include="Vortice.MediaFoundation" Version="3.9.0" />
+  </ItemGroup>
+</Project>

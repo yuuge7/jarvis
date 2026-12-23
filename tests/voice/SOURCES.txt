@@ -1,0 +1,5 @@
+Short 16 kHz recordings for the voice checks.
+
+teach/, say/   Made with a speech synthesiser (Piper, voice "libritts_r", trained on LibriTTS-R, CC BY 4.0).
+other/, and the talk around say/Save/in-a-sentence.wav
+               From LibriSpeech (openslr.org/12), read by LibriVox volunteers, CC BY 4.0. Cut and joined.
