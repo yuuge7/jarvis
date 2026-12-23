@@ -369,10 +369,15 @@ public partial class MainWindow : Window
     {
         if (_picking != sender) return;
         e.Handled = true;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        // Accent keys and input methods hide the real key behind a stand-in.
+        var key = e.Key switch { Key.System => e.SystemKey, Key.DeadCharProcessed => e.DeadCharProcessedKey, Key.ImeProcessed => e.ImeProcessedKey, var k => k };
         if (key == Key.Escape) { EndPicking(); return; }
         var s = _recorder.Settings;
-        if (_picking == TalkButton) { EndPicking(s with { TalkKey = key.ToString() }); return; }
+        if (_picking == TalkButton)
+        {
+            if (Hotkeys.VirtualKey(key.ToString()) == 0) _picking.Content = "Can't use that key"; else EndPicking(s with { TalkKey = key.ToString() });
+            return;
+        }
         var which = (Shortcut)_picking.Tag;
         if (key is Key.Back or Key.Delete && Keyboard.Modifiers == 0) { EndPicking(Hotkeys.With(s, which, "")); return; }
         if (Hotkeys.Format(Keyboard.Modifiers, key) is not { } text) return; // still holding modifiers, or not usable alone

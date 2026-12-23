@@ -87,7 +87,12 @@ public sealed class Hotkeys : IDisposable
         return RegisterHotKey(_window.Handle, (int)which + 1, (uint)modifiers | noRepeat, (uint)KeyInterop.VirtualKeyFromKey(key));
     }
 
-    public static int VirtualKey(string key) => Enum.TryParse(key, true, out Key k) ? KeyInterop.VirtualKeyFromKey(k) : 0;
+    /// <summary>Windows' code for a key, or 0 if it has none that can be watched.</summary>
+    public static int VirtualKey(string? key) =>
+        Enum.TryParse(key, true, out Key k) && k is not (Key.ImeProcessed or Key.DeadCharProcessed) ? KeyInterop.VirtualKeyFromKey(k) : 0;
+
+    /// <summary>What <see cref="Engine.AudioCapture.TalkKey"/> should be. A key that can't be watched keeps the microphone shut, never open.</summary>
+    internal static int TalkKey(Settings s) => !s.PushToTalk ? 0 : VirtualKey(s.TalkKey) is > 0 and var key ? key : -1;
 
     public static bool TryParse(string text, out ModifierKeys modifiers, out Key key)
     {

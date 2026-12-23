@@ -53,7 +53,8 @@ public sealed record Settings
     public int WebcamSize { get; init; } = 22;
     public bool WebcamMirror { get; init; }
     [JsonIgnore] public static readonly int[] WebcamSizes = [15, 22, 30];
-    public string Folder { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Jarvis");
+    /// <remarks>Not verified, because Windows answers with nothing if the Videos folder was deleted. Saving creates it again.</remarks>
+    public string Folder { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos, Environment.SpecialFolderOption.DoNotVerify), "Jarvis");
     /// <summary>A folder for each game, or everything loose in <see cref="Folder"/>.</summary>
     public bool GameFolders { get; init; } = true;
     /// <summary>Puts every new clip, recording and screenshot on the clipboard.</summary>
@@ -126,7 +127,7 @@ public sealed record Settings
             WebcamCorner = Enum.IsDefined(WebcamCorner) && WebcamCorner != Corner.Off ? WebcamCorner : d.WebcamCorner,
             WebcamSize = WebcamSizes.Contains(WebcamSize) ? WebcamSize : d.WebcamSize,
             VoiceMatch = Enum.IsDefined(VoiceMatch) ? VoiceMatch : d.VoiceMatch,
-            TalkKey = TalkKey ?? d.TalkKey,
+            TalkKey = Hotkeys.VirtualKey(TalkKey) != 0 ? TalkKey : d.TalkKey,
             Fps = Fps is 30 or 60 or 120 ? Fps : 60,
             MaxHeight = MaxHeight is 720 or 1080 or 1440 ? MaxHeight : 0,
             Quality = Enum.IsDefined(Quality) ? Quality : Quality.Medium,

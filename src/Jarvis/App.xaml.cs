@@ -101,6 +101,7 @@ public partial class App : Application
 
     private void ShowWindow()
     {
+        if (_quitting) return; // finishing a clip can take a while
         if (_window is null)
         {
             _window = new MainWindow(_recorder, _hotkeys, _voice, _updates);

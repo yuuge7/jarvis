@@ -102,7 +102,9 @@ public sealed class Webcam : IDisposable
     {
         using var found = MediaFactory.MFEnumVideoDeviceSources();
         var cameras = Sorted(found).ToList();
-        var chosen = cameras.Find(a => a.GetString(Link) == _id) ?? cameras.FirstOrDefault() ?? throw new InvalidOperationException("No webcam found");
+        int at = Pick([.. cameras.Select(a => a.GetString(Link))], _id);
+        if (at < 0) throw new InvalidOperationException(_id is null ? "No webcam found" : "The webcam you chose is not connected");
+        var chosen = cameras[at];
         string name = chosen.GetString(FriendlyName);
         using var source = chosen.ActivateObject<IMFMediaSource>();
         try
@@ -143,6 +145,9 @@ public sealed class Webcam : IDisposable
         }
         finally { try { source.Shutdown(); chosen.ShutdownObject(); } catch { /* already unplugged */ } }
     }
+
+    /// <summary>Which camera to switch on, or -1 for none. Never another one than the user chose.</summary>
+    internal static int Pick(List<string> cameras, string? id) => id is null ? cameras.Count > 0 ? 0 : -1 : cameras.IndexOf(id);
 
     /// <summary>Picks the camera's own format: fluent, large enough, not cropped, and otherwise as small as possible.</summary>
     private string Choose(IMFSourceReader reader)

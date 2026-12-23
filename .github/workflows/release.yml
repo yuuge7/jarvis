@@ -43,6 +43,11 @@ jobs:
        github.actor != 'dependabot[bot]')
     runs-on: windows-latest
     timeout-minutes: 30
+    # One release of main at a time, or a slow older push could end up with the higher version. If several pushes wait,
+    # GitHub only runs the newest, which contains the others.
+    concurrency:
+      group: release-${{ github.event.pull_request.number || 'main' }}
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
@@ -77,6 +82,15 @@ jobs:
       - name: Claim the next version
         id: version
         run: |
+          # GitHub may start waiting runs in any order. Old code must not come out again under a higher version.
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            $released = gh release list --repo $env:GITHUB_REPOSITORY --limit 1000 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName'
+            if ($LASTEXITCODE) { throw 'Could not list the releases.' }
+            foreach ($tag in $released | Where-Object { $_ -match '^v\d+\.\d+$' }) {
+              git merge-base --is-ancestor $env:COMMIT "refs/tags/$tag" 2>$null
+              if ($LASTEXITCODE -eq 0) { Write-Host "$tag already contains this commit, so there is nothing to release."; exit 0 }
+            }
+          }
           $project = [xml](Get-Content src/Jarvis/Jarvis.csproj -Raw)
           $next = [version]"$($project.Project.PropertyGroup.VersionPrefix)".Trim()
           $refs = gh api --paginate "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref'
@@ -102,11 +116,13 @@ jobs:
           throw 'Found no free version.'
 
       - name: Build and sign
+        if: steps.version.outputs.tag
         env:
           NUMBER: ${{ steps.version.outputs.number }}
         run: ./publish.cmd "-p:Version=$env:NUMBER"
 
       - name: Write the changelog
+        if: steps.version.outputs.tag
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
@@ -150,6 +166,7 @@ jobs:
 
       - name: Publish the release
         id: publish
+        if: steps.version.outputs.tag
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |

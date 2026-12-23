@@ -17,6 +17,8 @@ public sealed class Recorder
     private string? _recordingPath;
     private bool _saving, _checkDisplays, _closing;
     private int _unwell;
+    private int _unfinished; // files on their way to disk
+    private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase); // every one handed out, written yet or not
     private long _gameSeen = long.MinValue / 2;
 
     public Settings Settings { get; private set; }
@@ -62,7 +64,8 @@ public sealed class Recorder
             bool wanted = (ReplayWanted || IsRecording) && !_closing;
             if (_engine is { } old && (restart || !wanted))
             {
-                if (IsRecording) await StopRecordingAsync(null);
+                bool broken = old.State == EngineState.Failed;
+                if (IsRecording) await StopRecordingAsync(broken ? $"{old.Problem} Everything up to then was kept." : restart ? "Capture had to start over." : null, broken);
                 _engine = null;
                 await Task.Run(old.Dispose);
             }
@@ -135,6 +138,7 @@ public sealed class Recorder
             return;
         }
         _saving = true;
+        _unfinished++;
         try
         {
             string path = NewPath("");
@@ -147,7 +151,7 @@ public sealed class Recorder
             Log.Write($"Save failed: {e}");
             Notify("Clip not saved", Explain(e), true);
         }
-        finally { _saving = false; }
+        finally { _saving = false; _unfinished--; }
     }
 
     public Task ToggleRecordingAsync() => IsRecording ? StopRecordingAsync(null) : StartRecordingAsync();
@@ -174,17 +178,20 @@ public sealed class Recorder
     }
 
     /// <param name="because">Shown if it was not the user who stopped it.</param>
-    public async Task StopRecordingAsync(string? because)
+    /// <param name="problem">Something broke, so say it even if messages are off.</param>
+    public async Task StopRecordingAsync(string? because, bool problem = false)
     {
         if (_engine is not { } engine || _recordingPath is not { } path || !engine.IsRecording) return;
         _recordingPath = null;
+        _unfinished++;
         Changed?.Invoke();
         try
         {
             var length = await engine.StopRecordingAsync();
-            Saved("Recording saved", path, because ?? $"{Describe(length)}, {GameOf(path)}");
+            Saved("Recording saved", path, because ?? $"{Describe(length)}, {GameOf(path)}", problem);
         }
         catch (Exception e) { Notify("Recording stopped", Explain(e), true); }
+        finally { _unfinished--; }
         if (!ReplayWanted && _lifecycle.CurrentCount > 0) await ReconcileAsync(false);
     }
 
@@ -193,7 +200,9 @@ public sealed class Recorder
     public async Task ShutdownAsync()
     {
         await StopRecordingAsync(null);
-        for (int i = 0; _saving && i < 100; i++) await Task.Delay(100); // a clip on its way to disk
+        // A long clip can take minutes on a slow drive, and is lost if Jarvis ends before it is written. The limit is for drives that hang.
+        if (_saving) Notify("Finishing your clip", "Jarvis closes once it is saved.", false);
+        for (long until = Clock.Now + 600 * Clock.Second; _unfinished > 0 && Clock.Now < until;) await Task.Delay(100);
         _closing = true;
         _watch.Stop();
         await ReconcileAsync(false);
@@ -238,6 +247,7 @@ public sealed class Recorder
 
     public async Task ScreenshotAsync()
     {
+        _unfinished++;
         try
         {
             string path = NewPath("", Settings.JpegScreenshots ? ".jpg" : ".png");
@@ -266,6 +276,7 @@ public sealed class Recorder
             Log.Write($"Screenshot failed: {e}");
             Notify("Screenshot not saved", Explain(e), true);
         }
+        finally { _unfinished--; }
     }
 
     /// <summary>Refuses to go past the user's limit. Jarvis never deletes clips to make room.</summary>
@@ -276,10 +287,10 @@ public sealed class Recorder
             throw new InvalidOperationException($"Your clips have reached the {Settings.DiskLimit} GB limit. Delete some or raise it in Settings.");
     }
 
-    private void Saved(string title, string path, string detail)
+    private void Saved(string title, string path, string detail, bool problem = false)
     {
         bool copied = Settings.CopyNew && ClipLibrary.Copy(path);
-        Notify(title, copied ? $"{detail.TrimEnd('.')}. Copied, ready to paste." : detail, false);
+        Notify(title, copied ? $"{detail.TrimEnd('.')}. Copied, ready to paste." : detail, problem);
         FileSaved?.Invoke(path);
     }
 
@@ -292,11 +303,12 @@ public sealed class Recorder
     }
 
     /// <summary>Clips\Game name\Game name 2026-01-31 21.05.09.mp4, one folder per game like ShadowPlay unless switched off.</summary>
-    private string NewPath(string kind, string type = ".mp4")
+    internal string NewPath(string kind, string type = ".mp4")
     {
         string name = ForegroundApp.Current() is { Fullscreen: true, Name: { } n } ? n : "Desktop";
         string stem = Path.Combine(Settings.Folder, Settings.GameFolders ? name : "", $"{name} {DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture)}{kind}"), path = stem + type;
-        for (int i = 2; File.Exists(path) || File.Exists(path + ".partial"); i++) path = $"{stem} ({i}){type}";
+        // Two files can begin within a second, the second before the first is on disk.
+        for (int i = 2; File.Exists(path) || File.Exists(path + ".partial") || !_names.Add(path); i++) path = $"{stem} ({i}){type}";
         return path;
     }
 

@@ -89,7 +89,14 @@ void Unit()
         var bytes = File.ReadAllBytes(picture);
         Check($"a {type} screenshot is one, upright, and copies as file and picture", (type == ".png" ? bytes[1] == 'P' : bytes[0] == 0xFF) && parcel.GetFileDropList()[0] == picture && parcel.GetImage() is { PixelWidth: 2, PixelHeight: 4 });
     }
+    var naming = new Recorder(new Settings { Folder = library }, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+    Check("files begun in the same second get names of their own", Enumerable.Range(0, 5).Select(_ => naming.NewPath("", ".png")).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 5);
     Directory.Delete(library, true);
+    Check("the default clips folder is a full path", Path.IsPathFullyQualified(new Settings().Folder));
+    Check("a missing camera is never replaced by another", Webcam.Pick(["a", "b"], "b") == 1 && Webcam.Pick(["a", "b"], "c") == -1 && Webcam.Pick(["a", "b"], null) == 0 && Webcam.Pick([], null) == -1);
+    var talk = new Settings { PushToTalk = true };
+    Check("push to talk waits for its key", Hotkeys.TalkKey(talk) > 0 && Hotkeys.TalkKey(talk with { PushToTalk = false }) == 0);
+    Check("a talk key that can't be watched keeps the microphone shut", new[] { "None", "DeadCharProcessed", "ImeProcessed", "garbage", "" }.All(k => Hotkeys.TalkKey(talk with { TalkKey = k }) < 0));
     foreach (var (corner, x, y) in new[] { (Corner.TopLeft, 22, 22), (Corner.TopRight, 1476, 22), (Corner.BottomLeft, 22, 820), (Corner.BottomRight, 1476, 820) })
         Check($"webcam sits {corner}", Overlay.Place(1920, 1080, 640, 360, corner, 22) == (x, y, 422, 238));
     Check("webcam fits a tall display", Overlay.Place(1080, 1920, 1920, 1080, Corner.BottomRight, 30) is { X: > 0, Y: > 0, Width: <= 486 } tall && tall.X + tall.Width < 1080 && tall.Y + tall.Height < 1920);
@@ -194,8 +201,8 @@ void Unit()
         File.Delete(voice);
         File.Delete(voice + ".broken");
     }
-    File.WriteAllText(file, """{"Fps": 77, "ReplaySeconds": 99999, "Folder": "", "MaxHeight": 3, "SaveHotkey": null, "MessageCorner": "Off", "MessageSeconds": 0, "SoundVolume": 9000, "RecordLimit": -5, "Look": 7}""");
-    Check("bad settings are repaired", Settings.Load() is { Fps: 60, ReplaySeconds: 1200, MaxHeight: 0, SaveHotkey: null, MessageCorner: Corner.TopRight, MessageSeconds: 1, SoundVolume: 300, RecordLimit: 0, Look: Look.Windows } r && r.Folder.EndsWith("Jarvis"));
+    File.WriteAllText(file, """{"Fps": 77, "ReplaySeconds": 99999, "Folder": "", "MaxHeight": 3, "SaveHotkey": null, "MessageCorner": "Off", "MessageSeconds": 0, "SoundVolume": 9000, "RecordLimit": -5, "Look": 7, "TalkKey": "None"}""");
+    Check("bad settings are repaired", Settings.Load() is { Fps: 60, ReplaySeconds: 1200, MaxHeight: 0, SaveHotkey: null, MessageCorner: Corner.TopRight, MessageSeconds: 1, SoundVolume: 300, RecordLimit: 0, Look: Look.Windows, TalkKey: "OemTilde" } r && r.Folder.EndsWith("Jarvis"));
     File.WriteAllText(file, "{oops");
     Check("broken settings fall back to defaults", Settings.Load() == new Settings());
     File.Delete(file); File.Delete(file + ".broken");

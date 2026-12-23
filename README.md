@@ -220,6 +220,9 @@ Releases are made by [a workflow](.github/workflows/release.yml), not by hand.
 | A new pull request from a branch of this repository | A pre-release, "Jarvis vX.Y", to try before merging |
 | More commits on a pull request, or one from a fork | Checks only |
 
+Releases of `main` are made one after the other. If you push again while one is being made, the pushes that wait go out
+together as one release.
+
 Each release gets the next free number after the newest tag: v1.0, v1.1, and so on, with v1.10 after v1.9. A number is
 never used twice, so no release replaces another. The number is stamped into the program during the build and is not
 committed. To go to 2.0, raise `VersionPrefix` in [Jarvis.csproj](src/Jarvis/Jarvis.csproj).

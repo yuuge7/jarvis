@@ -206,7 +206,7 @@ public sealed class ReplayEngine : IDisposable
             if (_microphoneCapture is { } m)
             {
                 m.Gain = s.MicrophoneVolume / 100f;
-                m.TalkKey = s.PushToTalk ? Hotkeys.VirtualKey(s.TalkKey) : 0;
+                m.TalkKey = Hotkeys.TalkKey(s);
             }
         }
     }

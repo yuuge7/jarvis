@@ -25,7 +25,7 @@ public sealed class AudioCapture : IDisposable
     /// <summary>Volume: 0 is silent, 1 is unchanged, more is boost. Takes effect at once.</summary>
     public volatile float Gain = 1;
 
-    /// <summary>Virtual key that must be held for sound to get through, or 0 for always on.</summary>
+    /// <summary>Virtual key that must be held for sound to get through, 0 for always on, or -1 for never.</summary>
     public volatile int TalkKey;
 
     /// <param name="deviceId">A specific device, or null to follow the default.</param>
@@ -90,7 +90,7 @@ public sealed class AudioCapture : IDisposable
             while (!_stop.Wait(10))
             {
                 // Keep listening briefly after the key is let go, so the last word is not clipped.
-                if (TalkKey != 0 && (GetAsyncKeyState(TalkKey) & 0x8000) != 0) talkUntil = Clock.Now + Clock.Second / 4;
+                if (TalkKey > 0 && (GetAsyncKeyState(TalkKey) & 0x8000) != 0) talkUntil = Clock.Now + Clock.Second / 4;
                 float gain = TalkKey != 0 && Clock.Now > talkUntil ? 0 : Gain;
                 while (capture.GetNextPacketSize() > 0)
                 {
