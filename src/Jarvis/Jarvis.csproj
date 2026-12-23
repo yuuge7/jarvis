@@ -21,8 +21,9 @@
     <!-- WFO0003 is WinForms advice; DPI awareness here belongs to WPF and the manifest. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
-    <TieredPGO>true</TieredPGO>
+    <!-- Little memory is managed, so collecting it is quick. These two would only cost threads and memory. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
     <!-- WinForms is referenced only for the tray icon; keep its namespaces out of the way of WPF. -->

@@ -109,7 +109,7 @@ public sealed class Recorder
             _sizeSeen = Clock.Now;
             if (await IsFullAsync(path + ".partial") && _recordingPath == path) await StopRecordingAsync(LimitReached, true);
         }
-        if (Settings is { ReplayOn: true, OnlyInGames: true } && ForegroundApp.Current().Fullscreen) _gameSeen = Clock.Now;
+        if (Settings is { ReplayOn: true, OnlyInGames: true } && ForegroundApp.IsFullscreen) _gameSeen = Clock.Now;
         if (_engine is null) { if (ReplayWanted) await ReconcileAsync(false); return; }
         if (!ReplayWanted && !IsRecording) { await ReconcileAsync(false); return; }
 
@@ -118,7 +118,7 @@ public sealed class Recorder
 
         if (!_checkDisplays && _unwell < 2) return;
         // A game may be holding a lower resolution on purpose; the engine scales that. Only follow lasting changes.
-        if (IsRecording || ForegroundApp.Current().Fullscreen) return;
+        if (IsRecording || ForegroundApp.IsFullscreen) return;
         _checkDisplays = false;
         var (now, using_) = (await Task.Run(Display.All), _engine?.Display);
         if (using_ is null || now.Count == 0) return;

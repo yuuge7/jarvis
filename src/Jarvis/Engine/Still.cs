@@ -33,7 +33,7 @@ public sealed record Still(int Width, int Height, byte[] Bgra, int Turn)
         long until = Clock.Now + 2 * Clock.Second;
         while (Clock.Now < until)
         {
-            source.Update(50);
+            source.Update(50, false);
             lock (source.Gate) if (source is { Ready: true, Frame: { } frame }) return Read(device, frame, source.Rotation);
             Thread.Sleep(5);
         }

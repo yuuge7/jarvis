@@ -103,7 +103,7 @@ public sealed class ReplayEngine : IDisposable
         Log.Write($"Capturing {Display.DeviceName} on {Display.AdapterName} at {Width}x{Height}@{Fps}, {bitrate / 1_000_000} Mbit/s, {encoder.Name}");
 
         Nv12Texture? current = null;
-        bool dirty = false;
+        bool dirty = false, pointed = false;
         (Overlay? Overlay, int Version) shown = default;
         long epoch = Clock.Now, tick = 0;
         while (!_stop)
@@ -127,7 +127,8 @@ public sealed class ReplayEngine : IDisposable
             long time = epoch + tick * Clock.Second / Fps;
             encoder.PumpUntil(time, timer);
 
-            dirty |= source.Update(500 / Fps); // at most half a frame
+            bool pointer = Pointer;
+            dirty |= source.Update(500 / Fps, pointer) || pointer != pointed; // waits at most half a frame
             encoder.Pump();
             (Overlay? Overlay, int Version) webcam = default;
             if (_camera?.Picture is { Version: > 0 and var version } picture) webcam = (new Overlay(picture, _cameraPlace.Item1, _cameraPlace.Item2), version);
@@ -136,8 +137,8 @@ public sealed class ReplayEngine : IDisposable
                 lock (source.Gate)
                     if (source is { Ready: true, Frame: { } frame })
                     {
-                        renderer.Render(frame, source.Rotation, Pointer && source.CursorVisible ? source.Cursor : null, source.CursorPosition, target, webcam.Overlay);
-                        shown = webcam;
+                        renderer.Render(frame, source.Rotation, pointer && source.CursorVisible ? source.Cursor : null, source.CursorPosition, target, webcam.Overlay);
+                        (shown, pointed) = (webcam, pointer);
                         current = target;
                         dirty = false;
                     }

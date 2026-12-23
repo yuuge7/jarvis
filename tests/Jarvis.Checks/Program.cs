@@ -16,6 +16,7 @@ using Vortice.MediaFoundation;
 //   Jarvis.Checks audio   <folder>                   volume, live microphone switch, separate tracks
 //   Jarvis.Checks leak    <folder>                   memory while idle, then while saving clips
 //   Jarvis.Checks toast   <file.png>
+//   Jarvis.Checks draw                             the mouse pointer: drawn in the right place, and gone from the picture afterwards
 //   Jarvis.Checks big     <file> <gigabytes>
 //   Jarvis.Checks voice   <folder> [...]             teaches phrases from 16 kHz mono WAV files and tests them: teach\Save\*.wav,
 //                                                    say\Save\*.wav and, for false alarms, other\*.wav. Files may hold hours.
@@ -26,7 +27,7 @@ using Vortice.MediaFoundation;
 //   Jarvis.Checks listen  <seconds> [part of name]   live microphone: loudness and cost. Nothing is saved.
 Log.ToConsole = true;
 Console.OutputEncoding = System.Text.Encoding.UTF8;
-if (args.ElementAtOrDefault(0) is "spoken" or "options" or "looks" or "picture" or "live" or "game" or "leak" or "still" or "audio" or "camera") Console.WriteLine($"GPU preference written: {GpuChoice.Prepare(null)}");
+if (args.ElementAtOrDefault(0) is "spoken" or "options" or "looks" or "picture" or "draw" or "live" or "game" or "leak" or "still" or "audio" or "camera") Console.WriteLine($"GPU preference written: {GpuChoice.Prepare(null)}");
 if (args.ElementAtOrDefault(0) != "unit") MediaFactory.MFStartup(false).CheckError(); // build servers have no Media Foundation
 int failures = 0;
 void Check(string what, bool ok) { Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what}"); if (!ok) failures++; }
@@ -43,6 +44,7 @@ switch (args.ElementAtOrDefault(0))
     case "shrink": Shrink(args[1], args[2], long.Parse(args[3])); break;
     case "still": File.Delete(args[1]); await StillPicture(args[1]); break;
     case "audio": await Sound(args[1]); break;
+    case "draw": Draw(); break;
     case "leak": await Leak(args[1], args.Contains("webcam")); break;
     case "toast": ToastPicture(args[1]); break;
     case "voice": foreach (string f in args[1..]) Voice(f); break;
@@ -598,6 +600,43 @@ async Task Leak(string folder, bool webcam)
     Console.WriteLine($"start {start:0}, after 15 s idle {idle:0}, after 15 saves {saved:0}, after 30 saves {again:0} MB, managed {GC.GetTotalMemory(false) / 1e6:0} MB, ring {engine.Buffered.Bytes / 1e6:0} MB");
     Check("idle does not grow", idle - start < 15);
     Check("saving does not grow", again - saved < 15);
+}
+
+void Draw()
+{
+    const int width = 640, height = 360, size = 32;
+    using var device = ReplayEngine.CreateDevice(Display.All()[0].AdapterLuid);
+    using var renderer = new FrameRenderer(device, width, height);
+    using var output = new Nv12Texture(device, width, height);
+    var pixels = new byte[width * height * 4];
+    Array.Fill(pixels, (byte)64);
+    using var frame = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, width, height, 1, 1, BindFlags.ShaderResource | BindFlags.RenderTarget));
+    device.ImmediateContext.UpdateSubresource(pixels, frame, 0, width * 4, 0);
+    var white = new byte[size * size * 4];
+    Array.Fill(white, (byte)255);
+    foreach (bool inverting in new[] { false, true })
+        foreach (var (x, y) in new[] { (100, 50), (-10, -20), (width - 5, height - 7), (width + 40, 10), (-size, 0) })
+        {
+            renderer.Render(frame, ModeRotation.Identity, new CursorShape(size, size, white, inverting), (x, y), output);
+            var luma = Read(output.Texture, 1);
+            int background = (int)Math.Round(16 + 219 * 64 / 255.0), drawn = (int)Math.Round(16 + 219 * (inverting ? 191 : 255) / 255.0), wrong = 0;
+            for (int row = 0; row < height; row++)
+                for (int column = 0; column < width; column++)
+                    if (Math.Abs(luma[row * width + column] - (column >= x && column < x + size && row >= y && row < y + size ? drawn : background)) > 1) wrong++;
+            Check($"pointer at {x}, {y}{(inverting ? ", inverting" : "")}: {wrong} wrong pixels", wrong == 0);
+            Check("the desktop picture is as before", Read(frame, 4).AsSpan().SequenceEqual(pixels));
+        }
+
+    unsafe byte[] Read(ID3D11Texture2D texture, int bytes)
+    {
+        using var copy = device.CreateTexture2D(texture.Description with { BindFlags = BindFlags.None, Usage = ResourceUsage.Staging, CPUAccessFlags = CpuAccessFlags.Read });
+        device.ImmediateContext.CopyResource(copy, texture);
+        var map = device.ImmediateContext.Map(copy, 0, MapMode.Read);
+        var all = new byte[width * height * bytes];
+        for (int row = 0; row < height; row++) new ReadOnlySpan<byte>((byte*)map.DataPointer + row * (long)map.RowPitch, width * bytes).CopyTo(all.AsSpan(row * width * bytes));
+        device.ImmediateContext.Unmap(copy, 0);
+        return all;
+    }
 }
 
 void Shrink(string source, string target, long bytes)

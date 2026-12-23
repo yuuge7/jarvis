@@ -46,6 +46,7 @@ public sealed class FrameRenderer : IDisposable
         cbuffer Params : register(b0) { float2 Texel; float2 Tap; int2 CursorAt; int Rotation; int Inverting; };
         Texture2D<float4> Image : register(t0);
         Texture2D<float4> Pointer : register(t1);
+        Texture2D<float4> Under : register(t2);
         SamplerState Linear : register(s0);
 
         struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
@@ -68,10 +69,11 @@ public sealed class FrameRenderer : IDisposable
             return float4(Image.SampleLevel(Linear, uv, 0).rgb, 1);
         }
 
+        // Draws straight onto the desktop image. Under holds a copy of what the pointer covers.
         float4 Cursor(V v) : SV_Target
         {
             int2 at = int2(v.pos.xy);
-            float3 below = Image.Load(int3(at, 0)).rgb;
+            float3 below = Under.Load(int3(at - max(CursorAt, 0), 0)).rgb;
             float4 p = Pointer.Load(int3(at - CursorAt, 0));
             if (!Inverting) return float4(lerp(below, p.rgb, p.a), 1);
             if (p.a < 0.5) return float4(p.rgb, 1);
@@ -79,26 +81,32 @@ public sealed class FrameRenderer : IDisposable
             return float4(mixed / 255.0, 1);
         }
 
-        // Four taps spread over the output pixel. At 1:1 Tap is zero and this is an exact copy.
-        float3 Fetch(float2 uv)
+        // Four taps spread over the output pixel. At 1:1 one tap is an exact copy, and a quarter of the work.
+        float3 Fetch(float2 uv, bool scaled)
         {
+            if (!scaled) return Image.SampleLevel(Linear, uv, 0).rgb;
             return (Image.SampleLevel(Linear, uv + Tap * float2(-1, -1), 0).rgb + Image.SampleLevel(Linear, uv + Tap * float2(1, -1), 0).rgb
                   + Image.SampleLevel(Linear, uv + Tap * float2(-1, 1), 0).rgb + Image.SampleLevel(Linear, uv + Tap * float2(1, 1), 0).rgb) / 4;
         }
 
-        float Luma(V v) : SV_Target
+        float ToLuma(float2 uv, bool scaled)
         {
-            return (16 + 219 * dot(Fetch(v.uv), float3(0.2126, 0.7152, 0.0722))) / 255;
+            return (16 + 219 * dot(Fetch(uv, scaled), float3(0.2126, 0.7152, 0.0722))) / 255;
         }
 
         // H.264 places chroma on the left luma column of each 2x2 block, hence the shift and the 1-2-1 filter.
-        float2 Chroma(V v) : SV_Target
+        float2 ToChroma(float2 at, bool scaled)
         {
-            float2 uv = v.uv - float2(Texel.x * 0.5, 0);
-            float3 c = (Fetch(uv - float2(Texel.x * 0.5, 0)) + Fetch(uv + float2(Texel.x * 0.5, 0))) / 2;
+            float2 uv = at - float2(Texel.x * 0.5, 0);
+            float3 c = (Fetch(uv - float2(Texel.x * 0.5, 0), scaled) + Fetch(uv + float2(Texel.x * 0.5, 0), scaled)) / 2;
             float y = dot(c, float3(0.2126, 0.7152, 0.0722));
             return (128 + 224 * float2((c.b - y) / 1.8556, (c.r - y) / 1.5748)) / 255;
         }
+
+        float Luma(V v) : SV_Target { return ToLuma(v.uv, false); }
+        float2 Chroma(V v) : SV_Target { return ToChroma(v.uv, false); }
+        float LumaScaled(V v) : SV_Target { return ToLuma(v.uv, true); }
+        float2 ChromaScaled(V v) : SV_Target { return ToChroma(v.uv, true); }
         """;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -107,14 +115,15 @@ public sealed class FrameRenderer : IDisposable
     private readonly ID3D11Device _device;
     private readonly ID3D11DeviceContext _context;
     private readonly ID3D11VertexShader _triangle;
-    private readonly ID3D11PixelShader _rotate, _cursor, _luma, _chroma;
+    private readonly Dictionary<string, ID3D11PixelShader> _shaders = [];
     private readonly ID3D11SamplerState _sampler;
     private readonly ID3D11Buffer _params;
     private readonly int _width, _height;
 
-    private Surface? _upright, _composed; // desktop-sized work textures, made when needed
-    private ID3D11Texture2D? _pointerTexture;
-    private ID3D11ShaderResourceView? _pointerView, _frameView;
+    private Surface? _upright; // the desktop turned the right way up, if the display is rotated
+    private ID3D11Texture2D? _pointerTexture, _underTexture;
+    private ID3D11ShaderResourceView? _pointerView, _underView, _frameView;
+    private ID3D11RenderTargetView? _frameTarget;
     private ID3D11Texture2D? _frameViewOf;
     private CursorShape? _pointerShape;
     private ID3D11Texture2D? _overlayTexture;
@@ -141,16 +150,15 @@ public sealed class FrameRenderer : IDisposable
     {
         (_device, _context, _width, _height) = (device, device.ImmediateContext, width, height);
         _triangle = device.CreateVertexShader(Compile("Triangle", "vs_5_0"));
-        _rotate = device.CreatePixelShader(Compile("Rotate", "ps_5_0"));
-        _cursor = device.CreatePixelShader(Compile("Cursor", "ps_5_0"));
-        _luma = device.CreatePixelShader(Compile("Luma", "ps_5_0"));
-        _chroma = device.CreatePixelShader(Compile("Chroma", "ps_5_0"));
+        // All of them now: making one takes long enough to lose a frame later on.
+        foreach (string entry in (string[])["Rotate", "Cursor", "Luma", "Chroma", "LumaScaled", "ChromaScaled"]) _shaders[entry] = device.CreatePixelShader(Compile(entry, "ps_5_0"));
         _sampler = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Clamp, TextureAddressMode.Clamp, TextureAddressMode.Clamp));
         _params = device.CreateBuffer(new BufferDescription((uint)Marshal.SizeOf<Params>(), BindFlags.ConstantBuffer));
     }
 
     private static byte[] Compile(string entry, string profile) => Compiler.Compile(Hlsl, entry, "jarvis.hlsl", profile).ToArray();
 
+    /// <param name="frame">Needs to be a render target if there is a pointer: that is drawn onto it, and wiped off again.</param>
     public void Render(ID3D11Texture2D frame, ModeRotation rotation, CursorShape? cursor, (int X, int Y) at, Nv12Texture output, Overlay? overlay = null)
     {
         var size = frame.Description;
@@ -162,6 +170,8 @@ public sealed class FrameRenderer : IDisposable
         if (_frameViewOf != frame)
         {
             _frameView?.Dispose();
+            _frameTarget?.Dispose();
+            _frameTarget = null;
             _frameView = _device.CreateShaderResourceView(frame);
             _frameViewOf = frame;
         }
@@ -179,19 +189,23 @@ public sealed class FrameRenderer : IDisposable
         if (rotated)
         {
             var s = Ensure(ref _upright, w, h);
-            Draw(_rotate, view, s.Target, new Viewport(0, 0, w, h), p);
+            Draw("Rotate", view, s.Target, new Viewport(0, 0, w, h), p);
             (image, view) = (s.Texture, s.View);
         }
 
-        if (cursor is not null)
+        // Only the few pixels under the pointer are copied, not the whole desktop.
+        var (left, top) = (Math.Max(0, at.X), Math.Max(0, at.Y));
+        var covered = cursor is null ? default : new Box(left, top, 0, Math.Min(w, at.X + cursor.Width), Math.Min(h, at.Y + cursor.Height), 1);
+        bool pointer = covered.Right > left && covered.Bottom > top;
+        if (pointer)
         {
-            var s = Ensure(ref _composed, w, h);
-            _context.CopyResource(s.Texture, image);
-            UploadPointer(cursor);
-            (p.CursorX, p.CursorY, p.Inverting) = (at.X, at.Y, cursor.Inverting ? 1 : 0);
+            UploadPointer(cursor!);
+            _context.CopySubresourceRegion(_underTexture!, 0, 0, 0, 0, image, 0, covered);
+            (p.CursorX, p.CursorY, p.Inverting) = (at.X, at.Y, cursor!.Inverting ? 1 : 0);
             _context.PSSetShaderResource(1, _pointerView!);
-            Draw(_cursor, view, s.Target, new Viewport(at.X, at.Y, cursor.Width, cursor.Height), p);
-            view = s.View;
+            _context.PSSetShaderResource(2, _underView!);
+            Draw("Cursor", null, rotated ? _upright!.Target : _frameTarget ??= _device.CreateRenderTargetView(frame), new Viewport(at.X, at.Y, cursor.Width, cursor.Height), p);
+            _context.PSSetShaderResource(2, null!);
         }
 
         // Fit inside the video, keeping the shape. Bars appear only if a game switched to another aspect ratio.
@@ -209,10 +223,12 @@ public sealed class FrameRenderer : IDisposable
             _context.ClearRenderTargetView(output.Luma, new Color4(16 / 255f, 0, 0, 1));
             _context.ClearRenderTargetView(output.Chroma, new Color4(128 / 255f, 128 / 255f, 0, 1));
         }
-        Draw(_luma, view, output.Luma, new Viewport(x, y, fw, fh), p);
-        Draw(_chroma, view, output.Chroma, new Viewport(x / 2, y / 2, fw / 2, fh / 2), p);
+        Draw(scaled ? "LumaScaled" : "Luma", view, output.Luma, new Viewport(x, y, fw, fh), p);
+        Draw(scaled ? "ChromaScaled" : "Chroma", view, output.Chroma, new Viewport(x / 2, y / 2, fw / 2, fh / 2), p);
         if (overlay is { } o) DrawOverlay(o, output);
         _context.OMSetRenderTargets((ID3D11RenderTargetView?)null!);
+        // Screenshots and the next picture must not have this pointer in them. A rotated desktop is drawn anew each time.
+        if (pointer && !rotated) _context.CopySubresourceRegion(image, 0, (uint)left, (uint)top, 0, _underTexture!, 0, new Box(0, 0, 0, covered.Right - left, covered.Bottom - top, 1));
     }
 
     private void DrawOverlay(Overlay o, Nv12Texture output)
@@ -236,8 +252,8 @@ public sealed class FrameRenderer : IDisposable
         }
         var (x, y, w, h) = Overlay.Place(_width, _height, _overlayShown.Width, _overlayShown.Height, o.Corner, o.Percent);
         var p = new Params { TexelX = 1f / w, TexelY = 1f / h, TapX = 0.25f / w, TapY = 0.25f / h };
-        Draw(_luma, _overlayView!, output.Luma, new Viewport(x, y, w, h), p);
-        Draw(_chroma, _overlayView!, output.Chroma, new Viewport(x / 2, y / 2, w / 2, h / 2), p);
+        Draw("LumaScaled", _overlayView!, output.Luma, new Viewport(x, y, w, h), p);
+        Draw("ChromaScaled", _overlayView!, output.Chroma, new Viewport(x / 2, y / 2, w / 2, h / 2), p);
     }
 
     private Surface Ensure(ref Surface? s, int w, int h)
@@ -246,14 +262,14 @@ public sealed class FrameRenderer : IDisposable
         return s;
     }
 
-    private void Draw(ID3D11PixelShader shader, ID3D11ShaderResourceView source, ID3D11RenderTargetView target, Viewport viewport, in Params p)
+    private void Draw(string shader, ID3D11ShaderResourceView? source, ID3D11RenderTargetView target, Viewport viewport, in Params p)
     {
         _context.UpdateSubresource(in p, _params);
         _context.PSSetShaderResource(0, null!); // never leave a texture bound as input while it becomes the output
         _context.OMSetRenderTargets(target);
-        _context.PSSetShaderResource(0, source);
+        _context.PSSetShaderResource(0, source!);
         _context.RSSetViewport(viewport);
-        _context.PSSetShader(shader);
+        _context.PSSetShader(_shaders[shader]);
         _context.Draw(3, 0);
         _context.PSSetShaderResource(0, null!);
     }
@@ -263,7 +279,15 @@ public sealed class FrameRenderer : IDisposable
         if (ReferenceEquals(_pointerShape, shape)) return;
         _pointerView?.Dispose();
         _pointerTexture?.Dispose();
-        _pointerTexture = _device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)shape.Width, (uint)shape.Height, 1, 1, BindFlags.ShaderResource));
+        var description = new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)shape.Width, (uint)shape.Height, 1, 1, BindFlags.ShaderResource);
+        _pointerTexture = _device.CreateTexture2D(description);
+        if (_pointerShape is null || (_pointerShape.Width, _pointerShape.Height) != (shape.Width, shape.Height))
+        {
+            _underView?.Dispose();
+            _underTexture?.Dispose();
+            _underTexture = _device.CreateTexture2D(description);
+            _underView = _device.CreateShaderResourceView(_underTexture);
+        }
         _context.UpdateSubresource(shape.Pixels, _pointerTexture, 0, (uint)shape.Width * 4, 0);
         _pointerView = _device.CreateShaderResourceView(_pointerTexture);
         _pointerShape = shape;
@@ -271,10 +295,11 @@ public sealed class FrameRenderer : IDisposable
 
     public void Dispose()
     {
-        _upright?.Dispose(); _composed?.Dispose();
-        _pointerView?.Dispose(); _pointerTexture?.Dispose(); _frameView?.Dispose();
+        _upright?.Dispose(); _frameView?.Dispose(); _frameTarget?.Dispose();
+        _pointerView?.Dispose(); _pointerTexture?.Dispose(); _underView?.Dispose(); _underTexture?.Dispose();
         _overlayView?.Dispose(); _overlayTexture?.Dispose();
-        _triangle.Dispose(); _rotate.Dispose(); _cursor.Dispose(); _luma.Dispose(); _chroma.Dispose();
+        _triangle.Dispose();
+        foreach (var shader in _shaders.Values) shader.Dispose();
         _sampler.Dispose(); _params.Dispose();
     }
 }

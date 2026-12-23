@@ -7,19 +7,24 @@ namespace Jarvis;
 /// <summary>Works out what is in front, to file clips under the game's name.</summary>
 public static class ForegroundApp
 {
-    public static (string? Name, bool Fullscreen) Current()
+    public static (string? Name, bool Fullscreen) Current() => Look(out nint window) is { } full ? (NameOf(ProcessOf(window)), full) : default;
+
+    /// <summary>Quicker than <see cref="Current"/>, which reads the name from the program's file.</summary>
+    public static bool IsFullscreen => Look(out _) == true;
+
+    /// <summary>Whether the window in front fills its display, or null if that is only the desktop.</summary>
+    private static bool? Look(out nint window)
     {
-        nint window = GetForegroundWindow();
-        if (window == 0 || window == GetShellWindow()) return default;
+        window = GetForegroundWindow();
+        if (window == 0 || window == GetShellWindow()) return null;
         var cls = new StringBuilder(64);
         GetClassName(window, cls, cls.Capacity);
-        if (cls.ToString() is "WorkerW" or "Progman" or "Shell_TrayWnd" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow") return default;
+        if (cls.ToString() is "WorkerW" or "Progman" or "Shell_TrayWnd" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow") return null;
 
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetWindowRect(window, out var r) || !GetMonitorInfoW(MonitorFromWindow(window, 2), ref info)) return default;
+        if (!GetWindowRect(window, out var r) || !GetMonitorInfoW(MonitorFromWindow(window, 2), ref info)) return null;
         var m = info.Monitor;
-        bool full = r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
-        return (NameOf(ProcessOf(window)), full);
+        return r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
     }
 
     /// <summary>Apps from the Microsoft Store often sit in a frame that belongs to Windows. The app itself is the window inside.</summary>

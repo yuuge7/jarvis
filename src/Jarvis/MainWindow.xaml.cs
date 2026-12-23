@@ -61,14 +61,31 @@ public partial class MainWindow : Window
             _live.IsEnabled = IsVisible;
             if (IsVisible) { LoadChoices(); ShowSettings(); }
         };
+        StateChanged += (_, _) => _live.IsEnabled = IsVisible && WindowState != WindowState.Minimized;
         Activated += (_, _) => LoadClips();
         recorder.Changed += ShowSettings;
         voice.Changed += ShowSettings;
         updates.Changed += ShowUpdate;
         ShowUpdate();
-        recorder.FileSaved += _ => { Strip.Flash(); LoadClips(); };
+        recorder.FileSaved += ShowSaved;
+        Closed += (_, _) => LetGo();
         ShowLive();
         LoadClips();
+    }
+
+    private void ShowSaved(string path) { Strip.Flash(); LoadClips(); }
+
+    /// <summary>The rest of Jarvis outlives this window. Whatever still pointed here would keep it in memory.</summary>
+    private void LetGo()
+    {
+        if (_settle.IsEnabled) ApplySettings(); // a slider was moved just now
+        if (_picking is not null) EndPicking();
+        _live.Stop();
+        _clipsVersion++; // ends loading of thumbnails
+        _recorder.Changed -= ShowSettings;
+        _recorder.FileSaved -= ShowSaved;
+        _voice.Changed -= ShowSettings;
+        _updates.Changed -= ShowUpdate;
     }
 
     internal static string Duration(int seconds) => seconds < 60 ? $"{seconds} seconds" : seconds == 60 ? "minute" : seconds % 60 == 0 ? $"{seconds / 60} minutes" : $"{seconds / 60.0:0.#} minutes";

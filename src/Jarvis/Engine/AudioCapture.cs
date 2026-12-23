@@ -17,7 +17,7 @@ public sealed class AudioCapture : IDisposable
     private readonly bool _loopback;
     private readonly string? _deviceId;
     private readonly Thread _thread;
-    private readonly ManualResetEventSlim _stop = new();
+    private readonly ManualResetEventSlim _stop = new(false, 0);
 
     /// <summary>Null while working, otherwise why there is no sound.</summary>
     public volatile string? Problem;
@@ -87,7 +87,8 @@ public sealed class AudioCapture : IDisposable
         long next = long.MinValue, checkAt = Clock.Now + Clock.Second;
         try
         {
-            while (!_stop.Wait(10))
+            // Windows holds half a second, so there is no rush, unless a key decides from when on sound counts.
+            while (!_stop.Wait(TalkKey > 0 ? 10 : 50))
             {
                 // Keep listening briefly after the key is let go, so the last word is not clipped.
                 if (TalkKey > 0 && (GetAsyncKeyState(TalkKey) & 0x8000) != 0) talkUntil = Clock.Now + Clock.Second / 4;

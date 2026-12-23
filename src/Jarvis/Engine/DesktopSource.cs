@@ -21,9 +21,9 @@ public sealed class DesktopSource : IDisposable
     private readonly ID3D11DeviceContext _context;
     private readonly Thread _thread;
     private readonly AutoResetEvent _go = new(false);
-    private readonly ManualResetEventSlim _done = new();
+    private readonly ManualResetEventSlim _done = new(false, 0); // asleep at once: spinning first would burn processor time every frame
     private volatile bool _busy, _stop;
-    private bool _changed, _presented;
+    private bool _changed, _pointerMoved, _presented;
     private long _firstFrameAt;
     private IDXGIOutputDuplication? _duplication;
     private long _retryAt;
@@ -56,10 +56,10 @@ public sealed class DesktopSource : IDisposable
     }
 
     /// <summary>
-    /// Asks for the newest image and waits briefly for it. Returns true when the picture or pointer changed
-    /// since the last call.
+    /// Asks for the newest image and waits briefly for it. Returns true when the picture changed since the last call.
     /// </summary>
-    public bool Update(int waitMilliseconds)
+    /// <param name="pointer">Whether a change of the mouse pointer counts too.</param>
+    public bool Update(int waitMilliseconds, bool pointer)
     {
         if (!_busy)
         {
@@ -70,8 +70,8 @@ public sealed class DesktopSource : IDisposable
         _done.Wait(waitMilliseconds);
         lock (Gate)
         {
-            bool changed = _changed;
-            _changed = false;
+            bool changed = _changed || pointer && _pointerMoved;
+            _changed = _pointerMoved = false;
             return changed;
         }
     }
@@ -118,11 +118,11 @@ public sealed class DesktopSource : IDisposable
     {
         if (info.LastMouseUpdateTime != 0)
         {
+            _pointerMoved |= CursorVisible || info.PointerPosition.Visible; // games hide it, and then it may move for nothing
             CursorVisible = info.PointerPosition.Visible;
             CursorPosition = (info.PointerPosition.Position.X, info.PointerPosition.Position.Y);
-            _changed = true;
         }
-        if (info.PointerShapeBufferSize > 0) { ReadShape(info.PointerShapeBufferSize); _changed = true; }
+        if (info.PointerShapeBufferSize > 0) { ReadShape(info.PointerShapeBufferSize); _pointerMoved |= CursorVisible; }
         if (info.LastPresentTime != 0 || Frame is null)
         {
             using var source = resource.QueryInterface<ID3D11Texture2D>();
@@ -139,7 +139,7 @@ public sealed class DesktopSource : IDisposable
         if (Frame is null || Frame.Description.Width != d.Width || Frame.Description.Height != d.Height || Frame.Description.Format != d.Format)
         {
             Frame?.Dispose();
-            Frame = _device.CreateTexture2D(new Texture2DDescription(d.Format, d.Width, d.Height, 1, 1, BindFlags.ShaderResource));
+            Frame = _device.CreateTexture2D(new Texture2DDescription(d.Format, d.Width, d.Height, 1, 1, BindFlags.ShaderResource | BindFlags.RenderTarget));
         }
         _context.CopyResource(Frame, source);
     }

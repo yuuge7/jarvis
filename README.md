@@ -129,7 +129,8 @@ The settings have five pages: Capture, Sound, Voice, Files and App.
 - With separate audio tracks on, most players only play the first one, the PC sound. Video editors show both.
 - On PCs with two GPUs, Jarvis runs on the one your recorded display is wired to. It sets this for itself under
   Settings > System > Display > Graphics, and restarts itself if you switch to a display on the other GPU.
-- Longer clips and higher quality use more memory. The settings show how much.
+- Longer clips and higher quality use more memory. The settings show how much. To use as little of the PC as possible,
+  turn on **Only in fullscreen games**, choose 30 fps and keep clips short.
 - Settings are in `%APPDATA%\Jarvis`, the log is in `%LOCALAPPDATA%\Jarvis`.
 
 ## Development

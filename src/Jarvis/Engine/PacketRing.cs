@@ -116,6 +116,7 @@ public sealed class PacketRing(long length, int blockSize) : IDisposable
         var held = new List<Segment>();
         foreach (var s in segments)
         {
+            if (s.Packets[^1].Time <= after) continue;
             int before = packets.Count;
             foreach (var p in s.Packets) if (p.Time > after && p.Time <= to) packets.Add(p);
             if (packets.Count == before) continue;

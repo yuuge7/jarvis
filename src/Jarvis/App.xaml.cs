@@ -16,6 +16,7 @@ public partial class App : Application
     private Updates _updates = null!;
     private DispatcherTimer _errands = null!;
     private MainWindow? _window;
+    private (Rect Bounds, WindowState State, int Page)? _place; // where the window was, for when it opens again
     private bool _quitting;
     private string? _lastError;
 
@@ -82,7 +83,7 @@ public partial class App : Application
     {
         if (_recorder.Settings.CheckUpdates && _updates.Due) await _updates.CheckAsync();
         // Told once per release, and not in the middle of a game.
-        if (_quitting || !_recorder.Settings.CheckUpdates || _updates.Newer is not { } release || _recorder.Settings.UpdateSeen == release.Name || ForegroundApp.Current().Fullscreen) return;
+        if (_quitting || !_recorder.Settings.CheckUpdates || _updates.Newer is not { } release || _recorder.Settings.UpdateSeen == release.Name || ForegroundApp.IsFullscreen) return;
         await _recorder.ApplyAsync(_recorder.Settings with { UpdateSeen = release.Name });
         _recorder.Notify($"Jarvis {release.Name} is available", "Open Jarvis to install it.", false);
     }
@@ -104,13 +105,30 @@ public partial class App : Application
         if (_quitting) return; // finishing a clip can take a while
         if (_window is null)
         {
-            _window = new MainWindow(_recorder, _hotkeys, _voice, _updates);
-            _window.Closing += (_, e) =>
+            var window = _window = new MainWindow(_recorder, _hotkeys, _voice, _updates);
+            if (_place is { } place)
+            {
+                window.Tabs.SelectedIndex = place.Page;
+                if (place.Bounds.IntersectsWith(new(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight)))
+                {
+                    window.WindowStartupLocation = WindowStartupLocation.Manual;
+                    (window.Left, window.Top, window.Width, window.Height) = (place.Bounds.Left, place.Bounds.Top, place.Bounds.Width, place.Bounds.Height);
+                }
+                window.WindowState = place.State;
+            }
+            window.Closing += (_, e) =>
             {
                 if (_quitting) return;
-                e.Cancel = true;
-                _window.Hide();
                 _tray.ExplainOnce();
+                if (window.OwnedWindows.Count > 0) { e.Cancel = true; window.Hide(); return; } // may be working on a clip
+                _place = (window.RestoreBounds, window.WindowState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal, window.Tabs.SelectedIndex);
+            };
+            // Jarvis spends most of its life without a window, so its memory goes back to Windows.
+            window.Closed += (_, _) =>
+            {
+                _window = null;
+                // Not during a recording: the pause could cost it a frame.
+                if (!_quitting && !_recorder.IsRecording) Dispatcher.BeginInvoke(() => GC.Collect(2, GCCollectionMode.Aggressive, true, true), DispatcherPriority.ApplicationIdle);
             };
         }
         _window.Show();
