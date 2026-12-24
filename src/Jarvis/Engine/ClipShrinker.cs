@@ -66,7 +66,7 @@ public static unsafe class ClipShrinker
         double budget = bytes;
         for (int attempt = 0; attempt < 6; attempt++)
         {
-            using var ring = new PacketRing(long.MaxValue / 4, 1 << 20);
+            using var ring = new PacketRing(long.MaxValue / 4);
             using var type = Encode(source, info, plan, ring, progress, cancel);
             using var all = ring.Take(0, long.MaxValue);
             // Encoders treat the rate as a wish and overshoot on busy pictures. Then plan for less, which also shrinks the picture.

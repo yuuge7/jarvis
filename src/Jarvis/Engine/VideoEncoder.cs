@@ -33,11 +33,15 @@ public sealed unsafe class VideoEncoder : IDisposable
     private readonly long _epoch = Clock.Now;
     private int _inputsWanted;
     private bool _drained;
+    private Nv12Texture? _last; // the capture loop may submit this one again
+    private int _rents, _spare = PoolSize;
 
     public string Name { get; }
     public bool IsHevc { get; }
     public bool IsHardware => _events is not null;
     public long Submitted { get; private set; }
+    /// <summary>Frames are queueing, so every moment not spent serving the encoder makes it worse.</summary>
+    public bool IsBehind => _waiting.Count > 0;
 
     /// <summary>Stream description for the MP4 writer, including the H.264 parameter sets. Null until the first frame is out.</summary>
     public IMFMediaType? OutputType { get; private set; }
@@ -160,11 +164,28 @@ public sealed unsafe class VideoEncoder : IDisposable
         }
     }
 
+    internal int PoolCount => _pool.Count;
+
     /// <summary>A texture the encoder is not reading, or null if it has fallen behind.</summary>
     public Nv12Texture? Rent()
     {
         if (_waiting.Count >= MaxWaiting) return null;
-        foreach (var t in _pool) if (t.InFlight == 0) return t;
+        Nv12Texture? free = null, extra = null;
+        int count = 0;
+        foreach (var t in _pool)
+            if (t.InFlight == 0)
+            {
+                count++;
+                if (free is null) free = t; else if (t != _last) extra = t;
+            }
+        // The pool grows while the encoder is behind. Give back what has not been needed for a while, one at a time.
+        _spare = Math.Min(_spare, count);
+        if (++_rents >= 300)
+        {
+            if (_spare > 2 && extra is not null) { _pool.Remove(extra); extra.Dispose(); }
+            (_rents, _spare) = (0, PoolSize);
+        }
+        if (free is not null) return free;
         if (_pool.Count >= PoolSize) return null;
         var made = new Nv12Texture(_device, _width, _height);
         _pool.Add(made);
@@ -174,6 +195,7 @@ public sealed unsafe class VideoEncoder : IDisposable
     /// <summary>Queues a frame. The same texture may be submitted again while the picture is not changing.</summary>
     public bool Submit(Nv12Texture texture, long time)
     {
+        _last = texture;
         if (_waiting.Count >= MaxWaiting) return false;
         var sample = MediaFactory.MFCreateSample();
         using (var buffer = IsHardware ? MediaFactory.MFCreateDXGISurfaceBuffer(typeof(ID3D11Texture2D).GUID, texture.Texture, 0, false) : ReadBack(texture))

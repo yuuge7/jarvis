@@ -18,9 +18,19 @@ public static class AutoStartEntry
         }
     }
 
-    /// <summary>Follows the exe if it was moved.</summary>
+    /// <summary>
+    /// Follows the exe if it was moved. While the program in the entry still exists, that one stays: a second copy that is
+    /// only tried out, such as a build or a test, must not take its place.
+    /// </summary>
     public static void Refresh()
     {
-        try { if (Enabled) Enabled = true; } catch (Exception e) { Log.Write($"Startup entry: {e.Message}"); }
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(Key);
+            if (k?.GetValue(Name) is string command && IsGone(command)) Enabled = true;
+        }
+        catch (Exception e) { Log.Write($"Startup entry: {e.Message}"); }
     }
+
+    internal static bool IsGone(string command) => command.Split('"') is not [_, var program, ..] || !File.Exists(program);
 }

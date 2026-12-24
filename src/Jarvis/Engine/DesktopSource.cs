@@ -23,6 +23,7 @@ public sealed class DesktopSource : IDisposable
     private readonly AutoResetEvent _go = new(false);
     private readonly ManualResetEventSlim _done = new(false, 0); // asleep at once: spinning first would burn processor time every frame
     private volatile bool _busy, _stop;
+    private int _patience;
     private bool _changed, _pointerMoved, _presented;
     private long _firstFrameAt;
     private IDXGIOutputDuplication? _duplication;
@@ -59,11 +60,13 @@ public sealed class DesktopSource : IDisposable
     /// Asks for the newest image and waits briefly for it. Returns true when the picture changed since the last call.
     /// </summary>
     /// <param name="pointer">Whether a change of the mouse pointer counts too.</param>
-    public bool Update(int waitMilliseconds, bool pointer)
+    /// <param name="patience">Milliseconds to hold out for an image that has not come yet. Keep it shorter than the wait.</param>
+    public bool Update(int waitMilliseconds, bool pointer, int patience)
     {
         if (!_busy)
         {
             _done.Reset();
+            _patience = patience;
             _busy = true;
             _go.Set();
         }
@@ -94,7 +97,8 @@ public sealed class DesktopSource : IDisposable
     {
         if (_duplication is null && !Connect()) return;
 
-        var result = _duplication!.AcquireNextFrame(0, out var info, out IDXGIResource? resource);
+        // Without the wait, an image that comes a moment late is missed: one frame repeats and the next one jumps.
+        var result = _duplication!.AcquireNextFrame((uint)_patience, out var info, out IDXGIResource? resource);
         if (result == Vortice.DXGI.ResultCode.WaitTimeout) return;
         if (result.Failure)
         {

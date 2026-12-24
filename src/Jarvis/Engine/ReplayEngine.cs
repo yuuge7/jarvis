@@ -61,10 +61,10 @@ public sealed class ReplayEngine : IDisposable
         (_settings, Display) = (settings, display);
         (Width, Height) = settings.VideoSize(display.Width, display.Height);
         int bitrate = settings.Bitrate(Width, Height);
-        _ring = new PacketRing(settings.ReplaySeconds * Clock.Second, PacketRing.BlockFor(bitrate));
+        _ring = new PacketRing(settings.ReplaySeconds * Clock.Second);
         // Spare seconds cover the lead-in to the first keyframe and the time it takes to write a clip out.
         _system = new AudioRing(settings.ReplaySeconds + 30);
-        _microphone = new AudioRing(settings.ReplaySeconds + 30);
+        _microphone = new AudioRing(settings.ReplaySeconds + 30, mono: true);
         Pointer = settings.Pointer;
         SetAudio(settings);
         SetCamera(settings);
@@ -128,7 +128,7 @@ public sealed class ReplayEngine : IDisposable
             encoder.PumpUntil(time, timer);
 
             bool pointer = Pointer;
-            dirty |= source.Update(500 / Fps, pointer) || pointer != pointed; // waits at most half a frame
+            dirty |= source.Update(500 / Fps, pointer, encoder.IsBehind ? 0 : 250 / Fps) || pointer != pointed; // waits at most half a frame
             encoder.Pump();
             (Overlay? Overlay, int Version) webcam = default;
             if (_camera?.Picture is { Version: > 0 and var version } picture) webcam = (new Overlay(picture, _cameraPlace.Item1, _cameraPlace.Item2), version);

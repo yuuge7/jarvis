@@ -16,7 +16,8 @@ using Vortice.MediaFoundation;
 //   Jarvis.Checks audio   <folder>                   volume, live microphone switch, separate tracks
 //   Jarvis.Checks leak    <folder>                   memory while idle, then while saving clips
 //   Jarvis.Checks toast   <file.png>
-//   Jarvis.Checks draw                             the mouse pointer: drawn in the right place, and gone from the picture afterwards
+//   Jarvis.Checks draw                             the mouse pointer: drawn in the right place, and gone from the picture afterwards.
+//                                                    Also whether the encoder's frames are given back after a busy moment
 //   Jarvis.Checks big     <file> <gigabytes>
 //   Jarvis.Checks voice   <folder> [...]             teaches phrases from 16 kHz mono WAV files and tests them: teach\Save\*.wav,
 //                                                    say\Save\*.wav and, for false alarms, other\*.wav. Files may hold hours.
@@ -120,7 +121,7 @@ void Unit()
     }
     else Console.WriteLine("no display here, skipping the GPU lookup"); // build servers
     // Ring keeps whole keyframe groups and always covers the requested length.
-    using (var ring = new PacketRing(10 * s, 1000))
+    using (var ring = new PacketRing(10 * s))
     {
         ring.Add([9], 0, s / 10, false);
         Check("ring ignores frames before the first keyframe", ring.Take(0, long.MaxValue).Packets.Count == 0);
@@ -143,13 +144,42 @@ void Unit()
     }
 
     foreach (var (bitrate, load) in new[] { (20_000_000, 0.3), (20_000_000, 1.05), (150_000_000, 1.05), (2_000_000, 1.05) })
-        using (var ring = new PacketRing(20 * s, PacketRing.BlockFor(bitrate)))
+        using (var ring = new PacketRing(20 * s))
         {
             var picture = new byte[(int)(bitrate / 8 / 60 * load)];
             for (int i = 0; i < 1200; i++) ring.Add(picture, i * s / 60, s / 60, i % 60 == 0);
             double needed = 1200.0 * picture.Length;
             Check($"the replay takes little more memory than it needs ({ring.Stats.Bytes / needed:0.00} times at {bitrate / 1e6:0} Mbit/s)", ring.Stats.Bytes / needed is >= 1 and < 1.3);
         }
+
+    // Seconds of very different sizes, as in a real game: whatever the ring lets go of has to go back to Windows.
+    using (var ring = new PacketRing(20 * s))
+    {
+        var random = new Random(1);
+        var picture = new byte[200_000];
+        long empty = Private(), most = 0;
+        for (int i = 0; i < 60 * 300; i++)
+        {
+            ring.Add(picture.AsSpan(0, random.Next(5_000, i / 600 % 2 == 0 ? 60_000 : 12_000)), i * s / 60, s / 60, i % 60 == 0);
+            if (i % 60 == 59 && i > 60 * 20) most = Math.Max(most, Private() - empty - ring.Stats.Bytes);
+        }
+        Check($"replay memory that is let go returns to Windows ({most / 1e6:0} MB more than held)", most < 25_000_000);
+        static long Private() { using var me = Process.GetCurrentProcess(); return me.PrivateMemorySize64; }
+    }
+
+    string here = Environment.ProcessPath!;
+    Check("another copy does not take over starting with Windows", !AutoStartEntry.IsGone($"\"{here}\" --tray"));
+    Check("starting with Windows follows a program that was moved", AutoStartEntry.IsGone($"\"{here}.moved\" --tray") && AutoStartEntry.IsGone(""));
+
+    var mono = new AudioRing(2, mono: true);
+    mono.Write(1000, [1, 1, 2, 2]);
+    var heard = new short[8];
+    mono.MixInto(1000, heard);
+    Check("mono sound comes back on both sides", heard.SequenceEqual(new short[] { 1, 1, 2, 2, 0, 0, 0, 0 }));
+    mono.Write(1002, [3, 4, 5, 6]);
+    Array.Clear(heard);
+    mono.MixInto(1000, heard);
+    Check("a microphone that turns out to be stereo keeps both sides, and what came before", heard.SequenceEqual(new short[] { 1, 1, 2, 2, 3, 4, 5, 6 }));
 
     var audio = new AudioRing(2);
     long at = 1_000_000_007;
@@ -329,7 +359,7 @@ void Encode(string folder, string which, int width, int height, int fps, bool he
     }
     using var device = ReplayEngine.CreateDevice(luid);
     using var renderer = new FrameRenderer(device, width, height);
-    using var ring = new PacketRing(60 * Clock.Second, 1 << 20);
+    using var ring = new PacketRing(60 * Clock.Second);
     int bitrate = new Settings { Fps = fps }.Bitrate(width, height);
     using var encoder = VideoEncoder.Create(device, width, height, fps, bitrate, ring.Add, which == "cpu", hevc);
     Check("codec is what was asked for", encoder.IsHevc == hevc);
@@ -481,7 +511,7 @@ void Big(string path, double gigabytes)
 {
     using var device = ReplayEngine.CreateDevice(Display.All()[0].AdapterLuid);
     using var renderer = new FrameRenderer(device, 1280, 720);
-    using var ring = new PacketRing(60 * Clock.Second, 1 << 20);
+    using var ring = new PacketRing(60 * Clock.Second);
     using var encoder = VideoEncoder.Create(device, 1280, 720, 60, 80_000_000, ring.Add);
     var noise = new byte[1280 * 720 * 4];
     using var frame = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, 1280, 720, 1, 1, BindFlags.ShaderResource));
@@ -626,6 +656,24 @@ void Draw()
             Check($"pointer at {x}, {y}{(inverting ? ", inverting" : "")}: {wrong} wrong pixels", wrong == 0);
             Check("the desktop picture is as before", Read(frame, 4).AsSpan().SequenceEqual(pixels));
         }
+
+    // Hold frames back as if the encoder had fallen behind, then let it catch up.
+    using var encoder = VideoEncoder.Create(device, width, height, 60, 2_000_000, (_, _, _, _) => { });
+    long time = Clock.Now;
+    var held = new List<Nv12Texture>();
+    for (int i = 0; i < 12 && encoder.Rent() is { } t; i++) { renderer.Render(frame, ModeRotation.Identity, null, default, t); t.InFlight++; held.Add(t); }
+    int most = encoder.PoolCount;
+    foreach (var t in held) t.InFlight--;
+    for (int n = 0; n < 300 * 12; n++)
+    {
+        Nv12Texture? t;
+        while ((t = encoder.Rent()) is null) { encoder.Pump(); Thread.Sleep(1); }
+        renderer.Render(frame, ModeRotation.Identity, null, default, t);
+        while (!encoder.Submit(t, time + n * Clock.Second / 60)) { encoder.Pump(); Thread.Sleep(1); }
+        while (encoder.IsBehind) { encoder.Pump(); Thread.Yield(); }
+    }
+    encoder.Drain();
+    Check($"frames made for a busy moment are given back ({most}, then {encoder.PoolCount})", most == 12 && encoder.PoolCount <= 5);
 
     unsafe byte[] Read(ID3D11Texture2D texture, int bytes)
     {

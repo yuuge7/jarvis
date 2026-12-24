@@ -127,8 +127,7 @@ public partial class App : Application
             window.Closed += (_, _) =>
             {
                 _window = null;
-                // Not during a recording: the pause could cost it a frame.
-                if (!_quitting && !_recorder.IsRecording) Dispatcher.BeginInvoke(() => GC.Collect(2, GCCollectionMode.Aggressive, true, true), DispatcherPriority.ApplicationIdle);
+                if (!_quitting) _recorder.Tidy();
             };
         }
         _window.Show();

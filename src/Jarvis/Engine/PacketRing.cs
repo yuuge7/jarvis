@@ -11,11 +11,16 @@ public readonly unsafe record struct Packet(nint Data, int Length, long Time, lo
 /// <summary>
 /// A keyframe and the frames that depend on it. Reference counted, so a clip can still be writing
 /// a segment to disk after the ring has moved past it.
+/// Its memory comes straight from Windows and goes straight back. The usual allocator holds on to
+/// some of what is freed, and its fixed blocks were never quite full.
 /// </summary>
-public sealed unsafe class Segment(int blockSize)
+public sealed unsafe class Segment
 {
+    /// <summary>Addresses are plentiful, so each segment gets far more than it needs. Memory is added in steps, as frames arrive.</summary>
+    private const int Room = 64 << 20, Step = 32 << 10;
+
     private readonly List<nint> _blocks = [];
-    private int _used, _size, _refs = 1;
+    private int _used, _size, _room, _refs = 1;
 
     internal readonly List<Packet> Packets = [];
     public long Start => Packets[0].Time;
@@ -23,12 +28,21 @@ public sealed unsafe class Segment(int blockSize)
 
     internal void Add(ReadOnlySpan<byte> data, long time, long duration, bool key)
     {
-        if (_blocks.Count == 0 || _used + data.Length > _size)
+        const uint commit = 0x1000, reserve = 0x2000, noAccess = 1, readWrite = 4;
+        if (_blocks.Count == 0 || _used + data.Length > _room)
         {
-            _size = Math.Max(blockSize, data.Length);
-            _blocks.Add((nint)NativeMemory.Alloc((nuint)_size));
-            _used = 0;
-            Bytes += _size;
+            _room = Math.Max(Room, data.Length + Step);
+            nint block = VirtualAlloc(0, _room, reserve, noAccess);
+            if (block == 0) throw new OutOfMemoryException();
+            _blocks.Add(block);
+            _used = _size = 0;
+        }
+        if (_used + data.Length > _size)
+        {
+            int more = (_used + data.Length - _size + Step - 1) / Step * Step;
+            if (VirtualAlloc(_blocks[^1] + _size, more, commit, readWrite) == 0) throw new OutOfMemoryException();
+            _size += more;
+            Bytes += more;
         }
         nint p = _blocks[^1] + _used;
         data.CopyTo(new Span<byte>((void*)p, data.Length));
@@ -41,9 +55,13 @@ public sealed unsafe class Segment(int blockSize)
     internal void Release()
     {
         if (Interlocked.Decrement(ref _refs) != 0) return;
-        foreach (nint b in _blocks) NativeMemory.Free((void*)b);
+        const uint release = 0x8000;
+        foreach (nint b in _blocks) VirtualFree(b, 0, release);
         _blocks.Clear();
     }
+
+    [DllImport("kernel32")] private static extern nint VirtualAlloc(nint address, nint size, uint type, uint protect);
+    [DllImport("kernel32")] private static extern bool VirtualFree(nint address, nint size, uint type);
 }
 
 /// <summary>A run of packets that starts on a keyframe. Dispose to let go of the memory.</summary>
@@ -59,13 +77,10 @@ public sealed class PacketSlice(List<Packet> packets, List<Segment> held) : IDis
 }
 
 /// <summary>The last N seconds of encoded video, kept in memory.</summary>
-public sealed class PacketRing(long length, int blockSize) : IDisposable
+public sealed class PacketRing(long length) : IDisposable
 {
     /// <summary>A jump this long means the PC slept or stalled. Footage either side cannot share a clip.</summary>
     private const long MaxGap = 2 * Clock.Second;
-
-    /// <summary>About an eighth of a second. Blocks are never shared between keyframe groups, so large ones would stay half empty.</summary>
-    internal static int BlockFor(int bitrate) => Math.Max(1 << 16, bitrate / 64);
 
     private readonly Lock _lock = new();
     private readonly Queue<Segment> _segments = new();
@@ -80,7 +95,7 @@ public sealed class PacketRing(long length, int blockSize) : IDisposable
             _lastTime = time;
             if (key)
             {
-                _current = new Segment(blockSize);
+                _current = new Segment();
                 _segments.Enqueue(_current);
             }
             if (_current is null) return; // nothing decodable until the first keyframe

@@ -67,6 +67,7 @@ public sealed class Recorder
                 if (IsRecording) await StopRecordingAsync(broken ? $"{old.Problem} Everything up to then was kept." : restart ? "Capture had to start over." : null, broken);
                 _engine = null;
                 await Task.Run(old.Dispose);
+                Tidy();
             }
             if (_engine is null && !_closing && !IsRecording && await Task.Run(() => GpuChoice.Prepare(Settings.Display)))
             {
@@ -95,6 +96,9 @@ public sealed class Recorder
         catch (Exception e) { Log.Write($"Could not start capture: {e}"); }
         finally { _lifecycle.Release(); Changed?.Invoke(); }
     }
+
+    /// <summary>Hands memory back to Windows after something large is gone. Not during a recording: the pause could cost it a frame.</summary>
+    public void Tidy() => _ui.BeginInvoke(() => { if (!IsRecording) GC.Collect(2, GCCollectionMode.Aggressive, true, true); }, DispatcherPriority.ApplicationIdle);
 
     public void DisplaysChanged() => _checkDisplays = true;
 
